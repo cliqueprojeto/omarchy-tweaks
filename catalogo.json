@@ -1,0 +1,180 @@
+{
+  "versao": 1,
+  "secoes": [
+    {
+      "id": "explorador",
+      "icone": "󱁿"
+    },
+    {
+      "id": "janelas",
+      "icone": "󱂬"
+    },
+    {
+      "id": "dock",
+      "icone": "󱂩"
+    },
+    {
+      "id": "dialogos",
+      "icone": "󰍢"
+    },
+    {
+      "id": "cores",
+      "icone": "󰏘"
+    }
+  ],
+  "recursos": [
+    {
+      "id": "divisorias",
+      "secao": "explorador",
+      "icone": "󰯌",
+      "alvo": "folio",
+      "padrao": true,
+      "item": 1
+    },
+    {
+      "id": "abas",
+      "secao": "explorador",
+      "icone": "󰝜",
+      "alvo": "folio",
+      "padrao": true,
+      "item": 2
+    },
+    {
+      "id": "etiquetas",
+      "secao": "explorador",
+      "icone": "󰏘",
+      "alvo": "folio",
+      "padrao": true,
+      "item": 4
+    },
+    {
+      "id": "icones-pastas",
+      "secao": "explorador",
+      "icone": "󰉋",
+      "alvo": "folio",
+      "padrao": true,
+      "item": 4
+    },
+    {
+      "id": "ultimo-destino",
+      "secao": "explorador",
+      "icone": "󱑛",
+      "alvo": "folio",
+      "padrao": true,
+      "item": 5
+    },
+    {
+      "id": "nome-por-clique",
+      "secao": "explorador",
+      "icone": "󰘎",
+      "alvo": "folio",
+      "padrao": true,
+      "item": 6
+    },
+    {
+      "id": "ocultar-extensoes",
+      "secao": "explorador",
+      "icone": "󰈉",
+      "alvo": "folio",
+      "padrao": true,
+      "item": 6
+    },
+    {
+      "id": "permissoes",
+      "secao": "explorador",
+      "icone": "󰦝",
+      "alvo": "folio",
+      "padrao": true,
+      "item": 7
+    },
+    {
+      "id": "colunas",
+      "secao": "explorador",
+      "icone": "󰓬",
+      "alvo": "folio",
+      "padrao": true,
+      "item": 8
+    },
+    {
+      "id": "foco-clique",
+      "secao": "janelas",
+      "icone": "󰳽",
+      "alvo": "hypr",
+      "padrao": true,
+      "item": 10
+    },
+    {
+      "id": "foco-passar",
+      "secao": "janelas",
+      "icone": "󰆽",
+      "alvo": "hypr",
+      "padrao": false,
+      "item": 10
+    },
+    {
+      "id": "alt-tab",
+      "secao": "janelas",
+      "icone": "󰓡",
+      "alvo": "hypr",
+      "padrao": true,
+      "item": 11
+    },
+    {
+      "id": "alt-tab-mac",
+      "secao": "janelas",
+      "icone": "󰘳",
+      "alvo": "hypr",
+      "padrao": true,
+      "item": 11,
+      "depende": "alt-tab"
+    },
+    {
+      "id": "wall-janelas",
+      "secao": "janelas",
+      "icone": "󰕮",
+      "alvo": "shell",
+      "padrao": true,
+      "item": 12
+    },
+    {
+      "id": "dock-contadores",
+      "secao": "dock",
+      "icone": "󰆙",
+      "alvo": "dock",
+      "padrao": false,
+      "item": 14
+    },
+    {
+      "id": "dock-previas",
+      "secao": "dock",
+      "icone": "󰹗",
+      "alvo": "dock",
+      "padrao": false,
+      "item": 14
+    },
+    {
+      "id": "dialogos-proporcionais",
+      "secao": "dialogos",
+      "icone": "󰖲",
+      "alvo": "hypr",
+      "padrao": true,
+      "item": 3
+    },
+    {
+      "id": "dialogos-tema",
+      "secao": "dialogos",
+      "icone": "󰢵",
+      "alvo": "gtk",
+      "padrao": true,
+      "item": 9
+    },
+    {
+      "id": "estudio-cores",
+      "secao": "cores",
+      "icone": "󰴱",
+      "alvo": "shell",
+      "padrao": true,
+      "item": 13
+    }
+  ]
+}

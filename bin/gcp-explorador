@@ -1,0 +1,485 @@
+#!/bin/bash
+# gcp-explorador — controle do plugin "Omarchy Tweaks" (albertini.omarchy-tweaks)
+# Autor: Bruno Albertini · Licença MIT
+#
+# Uso:
+#   gcp-explorador estado [--json]          recursos e se estão ligados
+#   gcp-explorador definir <recurso> on|off liga ou desliga um recurso
+#   gcp-explorador aba recursos|janelas|cores   guarda a aba aberta por último no painel
+#   gcp-explorador sincronizar [--quieto]   aplica o estado (Folio, Hyprland, GTK, barra)
+#   gcp-explorador instalar [--sem-folio]   instala as partes de sistema (só na conta do usuário)
+#   gcp-explorador desinstalar              retira as partes de sistema e volta ao padrão
+#   gcp-explorador mapear-dialogos [--json] lista diálogos abertos fora do padrão
+#   gcp-explorador verificar                confere a instalação
+#
+# O plugin desabilitado ou removido em Configurar > Plugins equivale a tudo desligado:
+# a unidade de usuário gcp-explorador.path roda `sincronizar` quando isso muda.
+set -uo pipefail
+
+ID="albertini.omarchy-tweaks"
+CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
+STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}"
+STATE="$STATE_HOME/omarchy-tweaks"
+PREFS="$STATE/preferencias.json"
+EFETIVO="$STATE/efetivo.json"
+PLUGIN_DIR="$CONFIG_HOME/omarchy/plugins/$ID"
+LIB="$HOME/.local/lib/gcp-explorador"
+HYPR="$CONFIG_HOME/hypr"
+HYPR_FLAGS="$HYPR/gcp-explorador-recursos.lua"
+BINDINGS="$HYPR/bindings.lua"
+REQUIRE='require("hypr.gcp-explorador")'
+GTK_HOOK="$CONFIG_HOME/omarchy/hooks/theme-set.d/40-omarchy-tweaks-gtk"
+UNITS="$CONFIG_HOME/systemd/user"
+SELF="$(readlink -f "${BASH_SOURCE[0]}")"
+HERE="$(dirname "$SELF")"
+
+# O catálogo vem do plugin (bin/..) ou da cópia instalada.
+catalogo() {
+  local c
+  for c in "$HERE/../catalogo.json" "$HERE/catalogo.json" "$PLUGIN_DIR/catalogo.json" "$LIB/catalogo.json"; do
+    [[ -f $c ]] && { readlink -f "$c"; return; }
+  done
+  echo "gcp-explorador: catálogo não encontrado" >&2
+  exit 1
+}
+
+fonte_plugin() {
+  local d
+  for d in "$HERE/.." "$PLUGIN_DIR"; do
+    [[ -f $d/manifest.json && -f $d/sistema/hypr/gcp-explorador.lua ]] && { readlink -f "$d"; return; }
+  done
+  [[ -f $LIB/gcp-explorador.lua ]] && { echo "$LIB"; return; }
+  return 1
+}
+
+gravar() { # gravar <arquivo> (conteúdo na entrada) — atômico, só se mudou
+  local alvo=$1 tmp
+  mkdir -p "$(dirname "$alvo")" || return 1
+  tmp=$(mktemp "$alvo.XXXXXX") || return 1
+  cat >"$tmp"
+  if cmp -s "$tmp" "$alvo" 2>/dev/null; then rm -f "$tmp"; return 1; fi
+  chmod 644 "$tmp" && mv -f "$tmp" "$alvo"
+}
+
+prefs() { [[ -s $PREFS ]] && jq -e 'type == "object"' "$PREFS" >/dev/null 2>&1 && cat "$PREFS" || echo '{}'; }
+
+plugin_ativo() {
+  [[ -f $PLUGIN_DIR/manifest.json ]] || { echo false; return; }
+  local lista
+  if lista=$(timeout 3 omarchy-shell shell listPlugins 2>/dev/null) && jq -e 'type == "array"' <<<"$lista" >/dev/null 2>&1; then
+    jq -r --arg id "$ID" '([.[] | select(.id == $id) | .enabled][0]) // false' <<<"$lista"
+  elif [[ -s $EFETIVO ]]; then
+    jq -r '.["plugin-ativo"] | if . == null then true else . end' "$EFETIVO"
+  else
+    echo true
+  fi
+}
+
+# Estado: catálogo + preferências (+ plugin ativo, + dependências).
+estado_json() {
+  local ativo=${1:-$(plugin_ativo)}
+  jq -n --argjson ativo "$ativo" --slurpfile cat "$(catalogo)" --argjson p "$(prefs)" '
+    ($cat[0].recursos) as $r
+    | ($r | map({key: .id, value: (if ($p[.id] | type) == "boolean" then $p[.id] else .padrao end)}) | from_entries) as $pref
+    | ($r | map({key: .id, value: ($ativo and $pref[.id] and (if .depende then $pref[.depende] else true end))}) | from_entries) as $ef
+    | {ativo: $ativo, preferencias: $pref, efetivo: $ef,
+       recursos: ($r | map(. + {ligado: $pref[.id], efetivo: $ef[.id]}))}'
+}
+
+cmd_estado() {
+  local e; e=$(estado_json)
+  if [[ ${1:-} == --json ]]; then echo "$e"; return; fi
+  echo "Plugin $ID: $(jq -r 'if .ativo then "habilitado" else "desabilitado ou removido" end' <<<"$e")"
+  jq -r '.recursos[] | "  [\(if .efetivo then "x" elif .ligado then "~" else " " end)] \(.id)  (\(.alvo), item \(.item))"' <<<"$e"
+  echo "  [~] = ligado, mas inativo (plugin desabilitado ou dependência desligada)"
+}
+
+cmd_definir() {
+  local id=${1:-} valor=${2:-}
+  jq -e --arg id "$id" '.recursos | any(.id == $id)' "$(catalogo)" >/dev/null || { echo "Recurso desconhecido: $id" >&2; exit 2; }
+  case "$valor" in on|true|1|ligar) valor=true ;; off|false|0|desligar) valor=false ;; *) echo "Use on ou off" >&2; exit 2 ;; esac
+  mkdir -p "$STATE"
+  exec {lock}>"$STATE/.lock"; flock "$lock"
+  prefs | jq --arg id "$id" --argjson v "$valor" '.[$id] = $v' | gravar "$PREFS"
+  flock -u "$lock"
+  cmd_sincronizar --quieto
+}
+
+aplicar_hypr() { # aplicar_hypr <efetivo-json>
+  local lua
+  lua=$(jq -r --slurpfile cat "$(catalogo)" '
+    . as $e | "-- Gerado por gcp-explorador (plugin Omarchy Tweaks). Não edite.\nreturn {\n"
+    + ([$cat[0].recursos[] | select(.alvo == "hypr") | "  [\"\(.id)\"] = \($e[.id]),"] | join("\n"))
+    + "\n}"' <<<"$1")
+  if printf '%s\n' "$lua" | gravar "$HYPR_FLAGS"; then
+    [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] || HYPRLAND_INSTANCE_SIGNATURE=$(ls -t "${XDG_RUNTIME_DIR:-/run/user/$UID}/hypr" 2>/dev/null | head -1)
+    export HYPRLAND_INSTANCE_SIGNATURE
+    [[ -n $HYPRLAND_INSTANCE_SIGNATURE ]] && hyprctl reload >/dev/null 2>&1 && echo "hyprland"
+  fi
+}
+
+# Tema dos diálogos: o gerador do próprio plugin (tema-gtk) cria o CSS com a
+# paleta do tema Omarchy ativo e só acrescenta ou tira a sua linha de @import.
+aplicar_gtk() { # aplicar_gtk true|false
+  local ligado=$1 gerador="$LIB/tema-gtk"
+  [[ -x $gerador ]] || return 0
+  if [[ $ligado == true ]]; then
+    "$gerador" --check >/dev/null 2>&1 && return 0
+    "$gerador" --instalar >/dev/null 2>&1 && echo "gtk"
+  else
+    [[ -n $("$gerador" --remover 2>/dev/null) ]] && echo "gtk"
+  fi
+  return 0
+}
+
+# O Wall de janelas passa a morar no plugin: o widget avulso sai da barra.
+# Desligado (ou plugin desabilitado), o widget avulso volta.
+aplicar_wall() { # aplicar_wall true|false
+  # Ligado: o Wall fica só no Omarchy Tweaks e o ícone avulso sai da barra.
+  # Desligado (ou plugin desabilitado/removido): o ícone avulso volta.
+  local ligado=$1 marca="$STATE/wall-ocultou-widget" lista avulso
+  lista=$(timeout 3 omarchy-shell shell listPlugins 2>/dev/null) || return 0
+  avulso=$(jq -r '[.[] | select(.id == "local.window-overview") | .enabled] | if length == 0 then "ausente" else (.[0] | tostring) end' <<<"$lista")
+  [[ $avulso == ausente ]] && return 0
+  if [[ $ligado == true && $avulso == true ]]; then
+    omarchy-shell shell setPluginEnabled local.window-overview false >/dev/null 2>&1 && : >"$marca" && echo "barra"
+  elif [[ $ligado == false && $avulso == false && -e $marca ]]; then
+    omarchy-shell shell setPluginEnabled local.window-overview true >/dev/null 2>&1 && rm -f "$marca" && echo "barra"
+  fi
+}
+
+# Dock com contadores e prévias: a do plugin (dock/) assume o lugar da dock
+# do Omarchy (ou de um clone dela) enquanto uma das chaves estiver ligada, e
+# devolve exatamente as que estavam ativas quando as duas desligam.
+DOCK_ANTES="$STATE/dock-anterior.txt"
+docks_ativas() {
+  omarchy-plugin-list --json 2>/dev/null |
+    jq -r '.[] | select(.enabled and (.id == "omarchy.dock" or .clonedFrom == "omarchy.dock")) | .id'
+}
+aplicar_dock() { # aplicar_dock true|false
+  local quer=$1 id mudou=0
+  command -v omarchy-plugin-list >/dev/null || return 0
+  if [[ $quer == true ]]; then
+    for id in $(docks_ativas); do
+      grep -qxF "$id" "$DOCK_ANTES" 2>/dev/null || echo "$id" >>"$DOCK_ANTES"
+      omarchy-plugin-disable "$id" >/dev/null 2>&1 && mudou=1
+    done
+  elif [[ -s $DOCK_ANTES ]]; then
+    # Desligar um clone faz o Omarchy religar a dock original, que então
+    # também foi anotada; a que volta é o clone, se havia um.
+    local volta
+    volta=$(grep -vx 'omarchy.dock' "$DOCK_ANTES" | grep -v '^$')
+    [[ -n $volta ]] || volta="omarchy.dock"
+    for id in $volta; do
+      omarchy-plugin-enable "$id" >/dev/null 2>&1 && mudou=1
+    done
+    rm -f "$DOCK_ANTES"
+  fi
+  (( mudou )) && echo "dock"
+  return 0
+}
+
+cmd_sincronizar() {
+  local quieto=0 e ef ativo feitos=()
+  [[ ${1:-} == --quieto ]] && quieto=1
+  mkdir -p "$STATE"
+  exec {lock}>"$STATE/.sync.lock"; flock "$lock"
+  ativo=$(plugin_ativo)
+  e=$(estado_json "$ativo")
+  ef=$(jq '.efetivo + {"plugin-ativo": .ativo}' <<<"$e")
+  jq . <<<"$ef" | gravar "$EFETIVO" && feitos+=("folio")
+  local r
+  r=$(aplicar_hypr "$ef") && [[ -n $r ]] && feitos+=("$r")
+  r=$(aplicar_gtk "$(jq -r '.["dialogos-tema"]' <<<"$ef")") && [[ -n $r ]] && feitos+=("$r")
+  r=$(aplicar_wall "$(jq -r '.["wall-janelas"]' <<<"$ef")") && [[ -n $r ]] && feitos+=("$r")
+  r=$(aplicar_atalhos "$ativo") && [[ -n $r ]] && feitos+=($r)
+  r=$(aplicar_dock "$(jq -r '(.["dock-contadores"] == true or .["dock-previas"] == true) and .["plugin-ativo"] != false' <<<"$ef")") && [[ -n $r ]] && feitos+=("$r")
+  (( quieto )) || echo "Sincronizado (plugin $( [[ $ativo == true ]] && echo habilitado || echo inativo ))${feitos:+: ${feitos[*]}}"
+}
+
+APPS="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+ICONS="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps"
+MENU="$CONFIG_HOME/omarchy/extensions/omarchy-menu.jsonc"
+MENU_ID="setup.tweaks"
+
+menu_item() { # menu_item true|false — linha do Omarchy Tweaks em Configurar (Setup)
+  [[ -f $MENU ]] || { [[ $1 == true ]] || return 0; mkdir -p "${MENU%/*}"; printf '{\n}\n' >"$MENU"; }
+  python3 -I - "$MENU" "$MENU_ID" "$1" <<'PY'
+import sys, json
+path, key, on = sys.argv[1], sys.argv[2], sys.argv[3] == "true"
+text = open(path, encoding="utf-8").read()
+lines = text.split("\n")
+marker = '"%s":' % key
+rest = [l for l in lines if marker not in l]
+if on:
+    entry = '  "%s": %s' % (key, json.dumps({
+        "icon": "󱧼", "label": "Omarchy Tweaks",
+        "description": "Ajustes do Files, das janelas e cores; Wall de janelas abertas",
+        "aliases": ["tweaks", "omarchy-tweaks", "ajustes"],
+        "action": "omarchy-shell shell summon albertini.omarchy-tweaks"}, ensure_ascii=False))
+    idx = next((i for i, l in enumerate(rest) if l.startswith('  "')), None)
+    if idx is None:
+        idx = max(i for i, l in enumerate(rest) if l.strip() == "}")
+        rest.insert(idx, entry)
+    else:
+        rest.insert(idx, entry + ",")
+new = "\n".join(rest)
+if new != text:
+    open(path, "w", encoding="utf-8").write(new)
+    print("menu")
+PY
+}
+
+aplicar_atalhos() { # aplicar_atalhos true|false — aplicativos e Configurar
+  local on=$1 desk="$APPS/omarchy-tweaks.desktop" icon="$ICONS/omarchy-tweaks.svg" fonte mudou=""
+  if [[ $on == true ]]; then
+    fonte=$(fonte_plugin 2>/dev/null) || fonte=""
+    if [[ -n $fonte && -f $fonte/assets/icone.svg ]] && ! cmp -s "$fonte/assets/icone.svg" "$icon"; then
+      install -Dm644 "$fonte/assets/icone.svg" "$icon"
+    fi
+    gravar "$desk" <<'DESK' && mudou=apps
+[Desktop Entry]
+Type=Application
+Name=Omarchy Tweaks
+GenericName=Ajustes do sistema
+Comment=Ajustes do Files, das janelas e cores; Wall de janelas abertas
+Exec=omarchy-shell shell summon albertini.omarchy-tweaks
+Icon=omarchy-tweaks
+Terminal=false
+Categories=Settings;System;
+Keywords=tweaks;ajustes;configurações;janelas;wall;files;folio;explorador;cores;color;picker;
+DESK
+  elif [[ -e $desk ]]; then
+    rm -f "$desk" "$icon" && mudou=apps
+  fi
+  [[ -n $mudou ]] && { update-desktop-database "$APPS" >/dev/null 2>&1; echo "$mudou"; }
+  menu_item "$on"
+}
+
+cmd_aba() { # guarda a aba do painel aberta por último
+  case "${1:-}" in recursos|janelas|cores) ;; *) echo "Uso: gcp-explorador aba recursos|janelas|cores" >&2; exit 2 ;; esac
+  mkdir -p "$STATE"
+  jq -n --arg a "$1" '{aba: $a}' | gravar "$STATE/painel.json"
+  return 0
+}
+
+instalar_unidades() {
+  local bin="$HOME/.local/bin/gcp-explorador"
+  mkdir -p "$UNITS"
+  gravar "$UNITS/gcp-explorador.service" <<EOF
+[Unit]
+Description=Omarchy Tweaks: aplica o estado do plugin
+
+[Service]
+Type=oneshot
+ExecStart=$bin sincronizar --quieto
+EOF
+  gravar "$UNITS/gcp-explorador.path" <<EOF
+[Unit]
+Description=Omarchy Tweaks: acompanha o plugin (habilitar, desabilitar, remover)
+
+[Path]
+PathChanged=$CONFIG_HOME/omarchy/shell.json
+PathChanged=$CONFIG_HOME/omarchy/plugins
+PathChanged=$PREFS
+Unit=gcp-explorador.service
+
+[Install]
+WantedBy=default.target
+EOF
+  systemctl --user daemon-reload 2>/dev/null
+  systemctl --user enable --now gcp-explorador.path >/dev/null 2>&1
+}
+
+folio_fonte() {
+  local d
+  for d in ${GCP_PERSONALIZACAO:+"$GCP_PERSONALIZACAO/folio-paineis"} "$1/sistema/folio-paineis"; do
+    [[ -x $d/instalar.sh ]] && { echo "$d"; return; }
+  done
+  return 1
+}
+
+folio_atual() { # a interface instalada do Folio corresponde à fonte?
+  local src=$1 lib="$HOME/.local/lib/gcp-folio"
+  [[ -x $CONFIG_HOME/omarchy/gcp-folio/bin/folio && -s $lib/assinatura ]] &&
+    [[ $(<"$lib/assinatura") == "$("$src/instalar.sh" --assinatura 2>/dev/null)" ]]
+}
+
+backup_primeira_vez() {
+  local b="$STATE/backups/$(date +%Y%m%d-%H%M%S)-omarchy-tweaks" f
+  mkdir -p "$b/arquivos" || return
+  : >"$b/ausentes.txt"
+  for f in "$BINDINGS" "$CONFIG_HOME"/gtk-{3,4}.0/{gtk.css,gtk-dark.css,settings.ini}; do
+    if [[ -e $f ]]; then install -Dm644 "$f" "$b/arquivos$f"; else echo "$f" >>"$b/ausentes.txt"; fi
+  done
+  cat >"$b/RESTAURAR.sh" <<'EOF2'
+#!/bin/bash
+# Desfaz a instalação das partes de sistema do plugin Omarchy Tweaks.
+B="$(dirname "$(readlink -f "$0")")"
+"$HOME/.local/bin/gcp-explorador" desinstalar 2>/dev/null
+(cd "$B/arquivos" && find . -type f) | while read -r rel; do install -Dm644 "$B/arquivos/${rel#./}" "/${rel#./}"; done
+rm -rf "$HOME/.local/lib/gcp-explorador" "$HOME/.local/bin/gcp-explorador"
+hyprctl reload >/dev/null 2>&1
+echo "Restaurado."
+EOF2
+  chmod +x "$b/RESTAURAR.sh"
+  echo "Backup: $b"
+}
+
+cmd_instalar() {
+  local fonte folio_src se_preciso=0 sem_folio=0 a
+  for a in "$@"; do case "$a" in --se-preciso) se_preciso=1 ;; --sem-folio) sem_folio=1 ;; esac; done
+  fonte=$(fonte_plugin) || { echo "Fontes do plugin não encontradas." >&2; exit 1; }
+  exec {ilock}>"${XDG_RUNTIME_DIR:-/tmp}/gcp-explorador-instalar.lock"; flock "$ilock"
+  # Consentimento: carregar o plugin nunca mexe na configuração do usuário.
+  # Sem instalação anterior, só marca "pendente"; o painel pede a
+  # confirmação (botão Instalar) e o instalar.sh conta como confirmação.
+  if (( se_preciso )) && [[ ! -x $LIB/gcp-explorador ]]; then
+    mkdir -p "$STATE"
+    printf '{"instalado": false}\n' | gravar "$STATE/instalacao.json"
+    return 0
+  fi
+  if (( se_preciso )) && [[ $fonte != "$LIB" ]] &&
+      cmp -s "$fonte/bin/gcp-explorador" "$LIB/gcp-explorador" &&
+      cmp -s "$fonte/catalogo.json" "$LIB/catalogo.json" &&
+      cmp -s "$fonte/sistema/hypr/gcp-explorador.lua" "$HYPR/gcp-explorador.lua" &&
+      cmd_verificar >/dev/null 2>&1 &&
+      { (( sem_folio )) || ! folio_src=$(folio_fonte "$fonte") || folio_atual "$folio_src"; }; then
+    cmd_sincronizar --quieto
+    return
+  fi
+  [[ -d $LIB ]] || backup_primeira_vez
+  mkdir -p "$LIB" "$HOME/.local/bin" "$STATE"
+  # 1) Comando e catálogo fora da pasta do plugin: continuam valendo para
+  #    desligar tudo se o plugin for removido.
+  if [[ $fonte != "$LIB" ]]; then
+    install -m755 "$fonte/bin/gcp-explorador" "$LIB/gcp-explorador"
+    install -m644 "$fonte/catalogo.json" "$LIB/catalogo.json"
+    install -m644 "$fonte/sistema/hypr/gcp-explorador.lua" "$LIB/gcp-explorador.lua"
+    install -m755 "$fonte/bin/tema-gtk" "$LIB/tema-gtk"
+  fi
+  ln -sfn "$LIB/gcp-explorador" "$HOME/.local/bin/gcp-explorador"
+  # 2) Hyprland: módulo e carregamento no fim de bindings.lua.
+  install -m644 "$LIB/gcp-explorador.lua" "$HYPR/gcp-explorador.lua"
+  if [[ -f $BINDINGS ]] && ! grep -qxF "$REQUIRE" "$BINDINGS"; then
+    printf '\n-- Omarchy Tweaks: foco, Alt+Tab e diálogos.\n%s\n' "$REQUIRE" >>"$BINDINGS"
+  fi
+  # 3) Ao trocar de tema, o tema dos diálogos acompanha (se ligado).
+  gravar "$GTK_HOOK" <<'EOF'
+#!/bin/bash
+# Omarchy Tweaks: refaz o tema GTK 3/4 com a paleta do tema Omarchy ativo,
+# se o recurso "Diálogos no tema do sistema" estiver ligado.
+ef="${XDG_STATE_HOME:-$HOME/.local/state}/omarchy-tweaks/efetivo.json"
+[[ $(jq -r '.["dialogos-tema"] // false' "$ef" 2>/dev/null) == true ]] || exit 0
+exec "$HOME/.local/lib/gcp-explorador/tema-gtk" --instalar
+EOF
+  chmod +x "$GTK_HOOK"
+  # 4) Interface do Folio (abas, cores, permissões, extensões, colunas).
+  if (( ! sem_folio )) && [[ -x /usr/bin/folio ]] && folio_src=$(folio_fonte "$fonte") && ! folio_atual "$folio_src"; then
+    if [[ -x $CONFIG_HOME/omarchy/gcp-folio/bin/folio ]]; then
+      "$folio_src/instalar.sh" --somente-ui >/dev/null && echo "Folio: interface atualizada (feche e reabra o Files)."
+    else
+      # Instalado pelo plugin: o backup de antes vale para desfazer na remoção.
+      local saida
+      if saida=$("$folio_src/instalar.sh"); then
+        sed -n 's/^Backup: //p' <<<"$saida" | head -1 | gravar "$STATE/folio-original.txt" >/dev/null
+        echo "Folio: lançador e interface instalados (feche e reabra o Files)."
+      fi
+    fi
+  fi
+  # 5) Acompanhar habilitar, desabilitar e remover o plugin.
+  instalar_unidades
+  printf '{"instalado": true}\n' | gravar "$STATE/instalacao.json"
+  cmd_sincronizar
+}
+
+cmd_desinstalar() {
+  systemctl --user disable --now gcp-explorador.path >/dev/null 2>&1
+  rm -f "$UNITS/gcp-explorador.path" "$UNITS/gcp-explorador.service"
+  systemctl --user daemon-reload 2>/dev/null
+  # Tudo desligado para o Folio; Hyprland e barra voltam ao padrão.
+  mkdir -p "$STATE"
+  jq --slurpfile cat "$(catalogo)" -n '[$cat[0].recursos[] | {key: .id, value: false}] | from_entries + {"plugin-ativo": false}' | gravar "$EFETIVO"
+  aplicar_wall false >/dev/null
+  aplicar_atalhos false >/dev/null
+  aplicar_gtk false >/dev/null
+  aplicar_dock false >/dev/null
+  rm -f "$GTK_HOOK"
+  if [[ -f $BINDINGS ]]; then
+    sed -i '/^-- .*Omarchy Tweaks\|^-- .*Explorador e Janelas/d; /^require("hypr\.gcp-explorador")$/d' "$BINDINGS"
+  fi
+  rm -f "$HYPR/gcp-explorador.lua" "$HYPR_FLAGS"
+  # Ajustes do Files que o próprio plugin instalou: volta ao Files original.
+  local orig
+  orig=$(cat "$STATE/folio-original.txt" 2>/dev/null)
+  if [[ -n $orig && -x $orig/RESTAURAR.sh ]]; then
+    "$orig/RESTAURAR.sh" >/dev/null 2>&1 && rm -rf "$HOME/.local/lib/gcp-folio" && rm -f "$STATE/folio-original.txt"
+  fi
+  rm -f "$STATE/instalacao.json"
+  hyprctl reload >/dev/null 2>&1
+  echo "Partes de sistema retiradas. As preferências ficam em $PREFS."
+}
+
+cmd_mapear() {
+  local json=0; [[ ${1:-} == --json ]] && json=1
+  local clientes monitores relatorio
+  clientes=$(hyprctl clients -j 2>/dev/null) || { echo "Hyprland indisponível." >&2; exit 1; }
+  monitores=$(hyprctl monitors -j 2>/dev/null)
+  relatorio=$(jq -n --argjson c "$clientes" --argjson m "$monitores" '
+    def area($mon): ($m[] | select(.id == $mon)) as $o
+      | {w: (($o.width / $o.scale) - $o.reserved[0] - $o.reserved[2]),
+         h: (($o.height / $o.scale) - $o.reserved[1] - $o.reserved[3])};
+    def ingles: test("\\b(Save|Cancel|Open|Warning|Error|Confirm|Replace|Delete|Discard|Close|Settings|Preferences|Print|Choose|Select|Authentication|Password|Untitled|Properties)\\b");
+    [ $c[] | select(.mapped and .floating)
+      | (.tags // [] | map(sub("\\*$"; ""))) as $tags
+      | ($tags | any(. == "gcp-dialog" or . == "gcp-file-dialog")) as $dialogo
+      | select($dialogo or (.title | test("(?i)salvar|abrir|aviso|confirm|alert|erro|error|warning|save|open")))
+      | area(.monitor) as $a
+      | ($tags | any(. == "gcp-file-dialog")) as $seletor
+      | {classe: .class, titulo: .title, largura: .size[0], altura: .size[1],
+         area: "\($a.w | floor)x\($a.h | floor)", seletor: $seletor,
+         problemas: ([
+           (if ($seletor | not) and ((.size[0] > $a.w * 0.7) or (.size[1] > $a.h * 0.75)) then "desproporcional" else empty end),
+           (if (.title | ingles) then "título em inglês" else empty end),
+           (if ($dialogo | not) then "fora das regras de diálogo" else empty end)
+         ])} ]')
+  mkdir -p "$STATE"
+  jq --arg quando "$(date -Is)" '{quando: $quando, janelas: .}' <<<"$relatorio" | gravar "$STATE/dialogos.json" >/dev/null || true
+  if (( json )); then echo "$relatorio"; return; fi
+  if [[ $(jq length <<<"$relatorio") == 0 ]]; then
+    echo "Nenhum diálogo aberto agora. Abra o aviso que parece fora do padrão e rode de novo."
+    return
+  fi
+  jq -r '.[] | "\(if (.problemas | length) > 0 then "⚠" else "✓" end) \(.classe) — \(.titulo) (\(.largura)x\(.altura), área \(.area))\(if (.problemas | length) > 0 then "\n    " + (.problemas | join(", ")) else "" end)"' <<<"$relatorio"
+}
+
+cmd_verificar() {
+  local falhas=()
+  [[ -f $PLUGIN_DIR/manifest.json ]] || falhas+=("plugin-ausente")
+  [[ -x $LIB/gcp-explorador && -L $HOME/.local/bin/gcp-explorador ]] || falhas+=("comando")
+  [[ -f $HYPR/gcp-explorador.lua ]] && luac -p "$HYPR/gcp-explorador.lua" 2>/dev/null || falhas+=("hypr-modulo")
+  grep -qxF "$REQUIRE" "$BINDINGS" 2>/dev/null || falhas+=("hypr-require")
+  # Se houver um encaixe.lua próprio, ele precisa chamar o módulo; sem ele,
+  # o módulo trata os avisos sozinho.
+  if [[ -f $HYPR/encaixe.lua ]]; then
+    grep -qF 'explorador.dialogo_compacto' "$HYPR/encaixe.lua" || falhas+=("encaixe-gancho")
+  fi
+  systemctl --user is-enabled -q gcp-explorador.path 2>/dev/null || falhas+=("unidade-path")
+  [[ -s $EFETIVO ]] || falhas+=("estado")
+  [[ -x $GTK_HOOK ]] || falhas+=("gtk-gancho")
+  if (( ${#falhas[@]} )); then echo "Pendências: ${falhas[*]}"; return 1; fi
+  echo "Omarchy Tweaks: instalação completa."
+}
+
+case "${1:-estado}" in
+  estado) shift; cmd_estado "$@" ;;
+  definir) shift; cmd_definir "$@" ;;
+  aba) shift; cmd_aba "$@" ;;
+  sincronizar) shift; cmd_sincronizar "$@" ;;
+  instalar) shift; cmd_instalar "$@" ;;
+  desinstalar) shift; cmd_desinstalar "$@" ;;
+  mapear-dialogos) shift; cmd_mapear "$@" ;;
+  verificar) shift; cmd_verificar "$@" ;;
+  -h|--help|ajuda) sed -n '2,15p' "$SELF" | sed 's/^# \{0,1\}//' ;;
+  *) echo "Comando desconhecido: $1 (veja gcp-explorador --help)" >&2; exit 2 ;;
+esac

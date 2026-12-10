@@ -1,0 +1,11 @@
+#!/bin/bash
+# Omarchy Tweaks: abre o Files (Folio) com as divisórias arrastáveis.
+# Se algo faltar ou o Folio mudar de um jeito que os ajustes não encaixam,
+# abre o Folio original. GCP_FOLIO_ORIGINAL=1 também força o original.
+REAL=/usr/bin/folio
+LIB="$HOME/.local/lib/gcp-folio/libgcp-folio-ui.so"
+GERAR="$HOME/.local/lib/gcp-folio/gerar-ui.py"
+if [[ -z ${GCP_FOLIO_ORIGINAL:-} && -f $LIB && -f $GERAR ]] && dir=$(python3 -I "$GERAR" 2>/dev/null) && [[ -n $dir ]]; then
+  export GCP_FOLIO_UI_DIR="$dir" LD_PRELOAD="$LIB${LD_PRELOAD:+:$LD_PRELOAD}"
+fi
+exec "$REAL" "$@"

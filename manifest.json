@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "id": "albertini.omarchy-tweaks",
+  "name": "Omarchy Tweaks",
+  "version": "1.7.1",
+  "author": "Bruno Albertini",
+  "license": "MIT",
+  "description": "Tweaks for Omarchy in one panel: Files tabs, folder colors and icons, permissions and columns; click-to-front, hover focus and recent-use Alt+Tab; a window wall; dialogs in your theme; and a color studio. Every feature has its own switch.",
+  "kinds": [
+    "bar-widget",
+    "service"
+  ],
+  "activation": "on-demand",
+  "entryPoints": {
+    "barWidget": "Panel.qml",
+    "service": "dock/Servico.qml"
+  },
+  "barWidget": {
+    "displayName": "Omarchy Tweaks",
+    "description": "Switch every Files and window tweak on or off, browse all open windows and pick colors.",
+    "category": "System",
+    "aliases": [
+      "tweaks",
+      "ajustes",
+      "explorador",
+      "janelas",
+      "folio",
+      "files",
+      "wall",
+      "window-overview"
+    ],
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

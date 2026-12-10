@@ -1,0 +1,638 @@
+#!/usr/bin/env python3
+"""Omarchy Tweaks — tema GTK 3/4 derivado do tema Omarchy ativo.
+
+Lê a paleta resolvida de ~/.local/state/omarchy/current/theme/colors.toml
+(via omarchy-theme-color, com leitura direta como reserva), grava CSS e
+settings.ini em ~/.config/gtk-3.0 e ~/.config/gtk-4.0, e acerta as
+preferências do GNOME que o GTK/libadwaita consultam.
+
+Uso:
+  tema-gtk             gera/instala o tema
+  tema-gtk --instalar  idem
+  tema-gtk --check     sai 1 se algo estiver desatualizado (não grava)
+  tema-gtk --print     imprime o CSS do GTK4 e sai
+  tema-gtk --remover   tira o @import do tema e apaga o CSS gerado
+"""
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+import sys
+from datetime import datetime
+from pathlib import Path
+
+HOME = Path.home()
+STATE = Path(os.environ.get("XDG_STATE_HOME", HOME / ".local/state"))
+CONFIG = Path(os.environ.get("XDG_CONFIG_HOME", HOME / ".config"))
+THEME_DIR = STATE / "omarchy/current/theme"
+COLORS_FILE = THEME_DIR / "colors.toml"
+BACKUP_DIR = STATE / "omarchy-tweaks/backups"
+MARKER = "Omarchy Tweaks"
+CSS_NAME = "omarchy-tweaks.css"
+IMPORT = f'@import url("{CSS_NAME}");'
+IMPORT_NOTE = "/* Omarchy Tweaks: tema derivado do Omarchy ativo. */"
+
+
+# ---------------------------------------------------------------- cores ----
+
+def read_colors() -> dict[str, str]:
+    colors: dict[str, str] = {}
+    try:
+        out = subprocess.run(
+            ["omarchy-theme-color", "--all"],
+            capture_output=True, text=True, timeout=10, check=False,
+        ).stdout
+        for line in out.splitlines():
+            if "\t" in line:
+                key, value = line.split("\t", 1)
+                colors[key.strip()] = value.strip()
+    except (OSError, subprocess.SubprocessError):
+        pass
+    if not colors:
+        try:
+            import tomllib
+            colors = {k: str(v) for k, v in tomllib.loads(COLORS_FILE.read_text()).items()}
+        except (OSError, ValueError):
+            pass
+    return colors
+
+
+def pick(colors: dict[str, str], *keys: str, default: str = "") -> str:
+    for key in keys:
+        value = colors.get(key, "").strip()
+        if re.fullmatch(r"#[0-9A-Fa-f]{6}", value):
+            return value.upper()
+    return default
+
+
+def rgb(color: str) -> tuple[int, int, int]:
+    color = color.lstrip("#")
+    return tuple(int(color[i:i + 2], 16) for i in (0, 2, 4))  # type: ignore[return-value]
+
+
+def mix(first: str, second: str, amount: float) -> str:
+    a, b = rgb(first), rgb(second)
+    return "#%02X%02X%02X" % tuple(
+        round(x * (1 - amount) + y * amount) for x, y in zip(a, b)
+    )
+
+
+def rgba(color: str, alpha: float) -> str:
+    r, g, b = rgb(color)
+    return f"rgba({r}, {g}, {b}, {alpha:g})"
+
+
+def luminance(color: str) -> float:
+    def channel(value: int) -> float:
+        value = value / 255
+        return value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
+
+    r, g, b = (channel(v) for v in rgb(color))
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+class Palette:
+    def __init__(self, colors: dict[str, str]):
+        self.colors = colors
+        self.bg = pick(colors, "background", "bg", "color0", default="#102942")
+        self.bg_dark = pick(colors, "dark_background", "dark_bg", default=self.bg)
+        self.bg_darker = pick(colors, "darker_background", "darker_bg", default=self.bg_dark)
+        self.bg_light = pick(colors, "lighter_background", "lighter_bg",
+                             default=mix(self.bg, "#FFFFFF", 0.10))
+        self.fg = pick(colors, "foreground", "fg", "color7", default="#DFEAF0")
+        self.fg_muted = pick(colors, "muted", "dark_foreground", "dark_fg", "color8",
+                             default=mix(self.fg, self.bg, 0.35))
+        self.fg_bright = pick(colors, "bright_foreground", "bright_fg", "color15",
+                              default="#FFFFFF")
+        self.accent = pick(colors, "accent", "color4", default="#8BDBFA")
+        self.selection = pick(colors, "selection", "selection_background", default=self.accent)
+        self.red = pick(colors, "red", "color1", default="#F2A49C")
+        self.yellow = pick(colors, "yellow", "color3", default="#E3C894")
+        self.orange = pick(colors, "orange", default=self.yellow)
+        self.green = pick(colors, "green", "color2", default="#A2CBAE")
+        self.cyan = pick(colors, "cyan", "color6", default="#8FD8D4")
+        self.blue = pick(colors, "blue", "color4", default=self.accent)
+        self.magenta = pick(colors, "magenta", "purple", "color5", default="#B9ABE5")
+        self.brown = pick(colors, "brown", default=mix(self.yellow, self.bg, 0.35))
+        self.mode = (colors.get("mode") or colors.get("theme_type") or "").lower()
+        if self.mode not in {"light", "dark"}:
+            self.mode = "light" if luminance(self.bg) > 0.5 else "dark"
+        self.is_dark = self.mode != "light"
+
+        self.accent_fg = self._on(self.accent)
+        self.border = mix(self.bg, self.fg, 0.22 if self.is_dark else 0.16)
+        self.border_soft = mix(self.bg, self.fg, 0.10)
+        self.card = rgba(self.fg, 0.06) if self.is_dark else "#FFFFFF"
+        self.shade = rgba("#000000", 0.28 if self.is_dark else 0.10)
+        self.scroll_outline = rgba("#000000", 0.55 if self.is_dark else 0.16)
+
+    def _on(self, background: str) -> str:
+        """Texto legível sobre uma cor de fundo."""
+        return self.bg_darker if luminance(background) > 0.5 else self.fg_bright
+
+
+# ------------------------------------------------------------------ CSS ----
+
+def gtk3_css(p: Palette, theme_name: str) -> str:
+    return f"""/* {MARKER} — tema GTK 3 gerado de colors.toml.
+ * Tema: {theme_name} ({p.mode})
+ * Arquivo gerado pelo Omarchy Tweaks: mudanças feitas aqui se perdem.
+ */
+
+@define-color theme_bg_color {p.bg};
+@define-color theme_fg_color {p.fg};
+@define-color theme_base_color {p.bg_dark};
+@define-color theme_text_color {p.fg};
+@define-color theme_selected_bg_color {p.accent};
+@define-color theme_selected_fg_color {p.accent_fg};
+@define-color insensitive_bg_color {p.bg_light};
+@define-color insensitive_fg_color {p.fg_muted};
+@define-color insensitive_base_color {p.bg_dark};
+@define-color borders {p.border};
+@define-color unfocused_bg_color {p.bg_dark};
+@define-color unfocused_fg_color {p.fg_muted};
+@define-color unfocused_borders {p.border_soft};
+@define-color content_view_bg {p.bg_dark};
+@define-color theme_unfocused_bg_color {p.bg_dark};
+@define-color theme_unfocused_fg_color {p.fg_muted};
+@define-color theme_unfocused_base_color {p.bg_dark};
+@define-color theme_unfocused_text_color {p.fg};
+@define-color theme_unfocused_selected_bg_color {p.selection};
+@define-color theme_unfocused_selected_fg_color {p.accent_fg};
+@define-color wm_title {p.fg};
+@define-color wm_unfocused_title {p.fg_muted};
+@define-color wm_highlight {p.bg_light};
+@define-color wm_borders {p.border};
+@define-color wm_bg {p.bg_light};
+@define-color wm_bg_a {p.bg};
+@define-color wm_bg_b {p.bg};
+@define-color wm_shadow rgba(0, 0, 0, 0.45);
+
+@define-color bg_color {p.bg};
+@define-color fg_color {p.fg};
+@define-color base_color {p.bg_dark};
+@define-color text_color {p.fg};
+@define-color selected_bg_color {p.accent};
+@define-color selected_fg_color {p.accent_fg};
+@define-color placeholder_text_color {p.fg_muted};
+@define-color link_color {p.blue};
+@define-color link_visited_color {p.magenta};
+
+@define-color accent_color {p.accent};
+@define-color accent_bg_color {p.accent};
+@define-color accent_fg_color {p.accent_fg};
+@define-color destructive_color {p.red};
+@define-color destructive_bg_color {p.red};
+@define-color destructive_fg_color {p._on(p.red)};
+@define-color success_color {p.green};
+@define-color success_bg_color {p.green};
+@define-color success_fg_color {p._on(p.green)};
+@define-color warning_color {p.yellow};
+@define-color warning_bg_color {p.yellow};
+@define-color warning_fg_color {p._on(p.yellow)};
+@define-color error_color {p.red};
+@define-color error_bg_color {p.red};
+@define-color error_fg_color {p._on(p.red)};
+
+@define-color menu_bg_color {p.bg_light};
+@define-color menu_fg_color {p.fg};
+@define-color popover_bg_color {p.bg_light};
+@define-color popover_fg_color {p.fg};
+@define-color tooltip_bg_color {p.bg_light};
+@define-color tooltip_fg_color {p.fg};
+@define-color scrollbar_bg_color {p.bg_dark};
+@define-color scrollbar_slider_color {mix(p.fg, p.bg, 0.55)};
+@define-color osd_bg_color {p.bg_light};
+@define-color osd_fg_color {p.fg};
+@define-color osd_border_color {p.border};
+
+@define-color blue_3 {p.blue};
+@define-color green_3 {p.green};
+@define-color yellow_3 {p.yellow};
+@define-color orange_3 {p.orange};
+@define-color red_3 {p.red};
+@define-color purple_3 {p.magenta};
+@define-color brown_3 {p.brown};
+
+headerbar,
+.titlebar {{
+  background-image: none;
+  background-color: {p.bg_light};
+  color: {p.fg};
+  border-color: {p.border};
+  box-shadow: none;
+  text-shadow: none;
+}}
+
+headerbar:backdrop,
+.titlebar:backdrop {{
+  background-color: {p.bg};
+  color: {p.fg_muted};
+}}
+
+headerbar .title,
+.titlebar .title {{
+  color: {p.fg};
+}}
+
+headerbar:backdrop .title,
+.titlebar:backdrop .title {{
+  color: {p.fg_muted};
+}}
+
+menu,
+.menu,
+.context-menu,
+popover,
+popover.background {{
+  background-color: {p.bg_light};
+  color: {p.fg};
+  border-color: {p.border};
+}}
+
+tooltip {{
+  background-color: {p.bg_light};
+  color: {p.fg};
+  border: 1px solid {p.border};
+}}
+
+selection,
+*:selected {{
+  background-color: {p.accent};
+  color: {p.accent_fg};
+}}
+
+decoration {{
+  border-radius: 0;
+}}
+"""
+
+
+def gtk4_css(p: Palette, theme_name: str) -> str:
+    headerbar_shade = rgba("#000000", 0.32 if p.is_dark else 0.10)
+    headerbar_darker = rgba("#000000", 0.55 if p.is_dark else 0.18)
+    sidebar_backdrop = mix(p.bg_dark, p.bg, 0.35)
+    card = p.card
+    return f"""/* {MARKER} — tema GTK 4/libadwaita gerado de colors.toml.
+ * Tema: {theme_name} ({p.mode})
+ * Arquivo gerado pelo Omarchy Tweaks: mudanças feitas aqui se perdem.
+ */
+
+@define-color accent_color {p.accent};
+@define-color accent_bg_color {p.accent};
+@define-color accent_fg_color {p.accent_fg};
+@define-color destructive_color {p.red};
+@define-color destructive_bg_color {p.red};
+@define-color destructive_fg_color {p._on(p.red)};
+@define-color success_color {p.green};
+@define-color success_bg_color {p.green};
+@define-color success_fg_color {p._on(p.green)};
+@define-color warning_color {p.yellow};
+@define-color warning_bg_color {p.yellow};
+@define-color warning_fg_color {p._on(p.yellow)};
+@define-color error_color {p.red};
+@define-color error_bg_color {p.red};
+@define-color error_fg_color {p._on(p.red)};
+
+@define-color window_bg_color {p.bg};
+@define-color window_fg_color {p.fg};
+@define-color view_bg_color {p.bg_dark};
+@define-color view_fg_color {p.fg};
+
+@define-color headerbar_bg_color {p.bg_light};
+@define-color headerbar_fg_color {p.fg};
+@define-color headerbar_border_color {p.border};
+@define-color headerbar_backdrop_color {p.bg};
+@define-color headerbar_shade_color {headerbar_shade};
+@define-color headerbar_darker_shade_color {headerbar_darker};
+
+@define-color sidebar_bg_color {p.bg_dark};
+@define-color sidebar_fg_color {p.fg};
+@define-color sidebar_backdrop_color {sidebar_backdrop};
+@define-color sidebar_shade_color {headerbar_shade};
+@define-color sidebar_border_color {p.border};
+@define-color secondary_sidebar_bg_color {p.bg_dark};
+@define-color secondary_sidebar_fg_color {p.fg};
+@define-color secondary_sidebar_backdrop_color {sidebar_backdrop};
+@define-color secondary_sidebar_shade_color {headerbar_shade};
+@define-color secondary_sidebar_border_color {p.border};
+
+@define-color card_bg_color {card};
+@define-color card_fg_color {p.fg};
+@define-color card_shade_color {headerbar_shade};
+@define-color dialog_bg_color {p.bg_light};
+@define-color dialog_fg_color {p.fg};
+@define-color popover_bg_color {p.bg_light};
+@define-color popover_fg_color {p.fg};
+@define-color popover_shade_color {headerbar_shade};
+@define-color thumbnail_bg_color {mix(p.bg_dark, p.fg, 0.12)};
+@define-color thumbnail_fg_color {p.fg};
+@define-color shade_color {headerbar_shade};
+@define-color scrollbar_outline_color {p.scroll_outline};
+@define-color border_color {p.border};
+
+@define-color blue_3 {p.blue};
+@define-color green_3 {p.green};
+@define-color yellow_3 {p.yellow};
+@define-color orange_3 {p.orange};
+@define-color red_3 {p.red};
+@define-color purple_3 {p.magenta};
+@define-color brown_3 {p.brown};
+
+:root {{
+  --accent-bg-color: {p.accent};
+  --accent-fg-color: {p.accent_fg};
+  --accent-color: {p.accent};
+  --destructive-bg-color: {p.red};
+  --destructive-fg-color: {p._on(p.red)};
+  --destructive-color: {p.red};
+  --success-bg-color: {p.green};
+  --success-fg-color: {p._on(p.green)};
+  --success-color: {p.green};
+  --warning-bg-color: {p.yellow};
+  --warning-fg-color: {p._on(p.yellow)};
+  --warning-color: {p.yellow};
+  --error-bg-color: {p.red};
+  --error-fg-color: {p._on(p.red)};
+  --error-color: {p.red};
+
+  --window-bg-color: {p.bg};
+  --window-fg-color: {p.fg};
+  --view-bg-color: {p.bg_dark};
+  --view-fg-color: {p.fg};
+  --headerbar-bg-color: {p.bg_light};
+  --headerbar-fg-color: {p.fg};
+  --headerbar-border-color: {p.border};
+  --headerbar-backdrop-color: {p.bg};
+  --headerbar-shade-color: {headerbar_shade};
+  --headerbar-darker-shade-color: {headerbar_darker};
+
+  --sidebar-bg-color: {p.bg_dark};
+  --sidebar-fg-color: {p.fg};
+  --sidebar-backdrop-color: {sidebar_backdrop};
+  --sidebar-shade-color: {headerbar_shade};
+  --sidebar-border-color: {p.border};
+  --secondary-sidebar-bg-color: {p.bg_dark};
+  --secondary-sidebar-fg-color: {p.fg};
+  --secondary-sidebar-backdrop-color: {sidebar_backdrop};
+  --secondary-sidebar-shade-color: {headerbar_shade};
+  --secondary-sidebar-border-color: {p.border};
+
+  --card-bg-color: {card};
+  --card-fg-color: {p.fg};
+  --card-shade-color: {headerbar_shade};
+  --dialog-bg-color: {p.bg_light};
+  --dialog-fg-color: {p.fg};
+  --popover-bg-color: {p.bg_light};
+  --popover-fg-color: {p.fg};
+  --popover-shade-color: {headerbar_shade};
+  --thumbnail-bg-color: {mix(p.bg_dark, p.fg, 0.12)};
+  --thumbnail-fg-color: {p.fg};
+  --shade-color: {headerbar_shade};
+  --scrollbar-outline-color: {p.scroll_outline};
+  --border-color: {p.border};
+
+  --overview-bg-color: {p.bg};
+  --overview-fg-color: {p.fg};
+  --window-radius: 0px;
+}}
+
+headerbar,
+.titlebar {{
+  background-image: none;
+  background-color: {p.bg_light};
+  color: {p.fg};
+  border-color: {p.border};
+  box-shadow: none;
+  text-shadow: none;
+}}
+
+headerbar:backdrop,
+.titlebar:backdrop {{
+  background-color: {p.bg};
+  color: {p.fg_muted};
+}}
+
+headerbar .title,
+.titlebar .title {{
+  color: {p.fg};
+}}
+
+headerbar:backdrop .title,
+.titlebar:backdrop .title {{
+  color: {p.fg_muted};
+}}
+
+popover,
+popover.background,
+popover > contents {{
+  background-color: {p.bg_light};
+  color: {p.fg};
+  border-color: {p.border};
+}}
+
+tooltip {{
+  background-color: {p.bg_light};
+  color: {p.fg};
+  border: 1px solid {p.border};
+}}
+
+selection,
+*:selected {{
+  background-color: {p.accent};
+  color: {p.accent_fg};
+}}
+"""
+
+
+# --------------------------------------------------------------- saída ----
+
+def gsettings_get(key: str, fallback: str) -> str:
+    try:
+        out = subprocess.run(
+            ["gsettings", "get", "org.gnome.desktop.interface", key],
+            capture_output=True, text=True, timeout=5, check=False,
+        ).stdout.strip()
+        if len(out) >= 2 and out[0] == out[-1] and out[0] in "'\"":
+            out = out[1:-1]
+        return out or fallback
+    except (OSError, subprocess.SubprocessError):
+        return fallback
+
+
+def gsettings_set(key: str, value: str) -> None:
+    try:
+        subprocess.run(
+            ["gsettings", "set", "org.gnome.desktop.interface", key, value],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            timeout=5, check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def theme_name() -> str:
+    try:
+        return (STATE / "omarchy/current/theme.name").read_text().strip() or "Omarchy"
+    except OSError:
+        return "Omarchy"
+
+
+def icon_theme() -> str:
+    try:
+        return (THEME_DIR / "icons.theme").read_text().strip()
+    except OSError:
+        return gsettings_get("icon-theme", "Adwaita")
+
+
+def settings_ini(p: Palette) -> str:
+    name = "Adwaita-dark" if p.is_dark else "Adwaita"
+    font = gsettings_get("font-name", "Adwaita Sans 11")
+    return f"""# {MARKER} — gerado de colors.toml pelo Omarchy Tweaks.
+[Settings]
+gtk-theme-name={name}
+gtk-icon-theme-name={icon_theme()}
+gtk-application-prefer-dark-theme={1 if p.is_dark else 0}
+gtk-font-name={font}
+gtk-decoration-layout=menu:minimize,maximize,close
+gtk-enable-animations=1
+"""
+
+
+def import_block(path: Path) -> str:
+    """Mantém o CSS do usuário e garante o @import do tema gerado."""
+    try:
+        text = path.read_text()
+    except OSError:
+        text = ""
+    if CSS_NAME in text:
+        return text
+    if text and not text.endswith("\n"):
+        text += "\n"
+    if text:
+        text += "\n" + IMPORT_NOTE + "\n"
+    return text + IMPORT + "\n"
+
+
+def remove_import(path: Path) -> bool:
+    """Tira só as linhas que o próprio tema pôs; o resto do CSS fica."""
+    try:
+        text = path.read_text()
+    except OSError:
+        return False
+    lines = [l for l in text.splitlines() if l.strip() not in (IMPORT, IMPORT_NOTE)]
+    new = "\n".join(lines).rstrip("\n")
+    new = new + "\n" if new else ""
+    if new == text:
+        return False
+    if new:
+        path.write_text(new)
+    else:
+        path.unlink()
+    return True
+
+
+def desired_files(p: Palette, theme: str) -> dict[Path, str]:
+    css3 = gtk3_css(p, theme)
+    css4 = gtk4_css(p, theme)
+    settings = settings_ini(p)
+    files: dict[Path, str] = {
+        CONFIG / "gtk-3.0" / CSS_NAME: css3,
+        CONFIG / "gtk-3.0/settings.ini": settings,
+        CONFIG / "gtk-4.0" / CSS_NAME: css4,
+        CONFIG / "gtk-4.0/settings.ini": settings,
+    }
+    for version in ("gtk-3.0", "gtk-4.0"):
+        for name in ("gtk.css", "gtk-dark.css"):
+            files[CONFIG / version / name] = import_block(CONFIG / version / name)
+    return files
+
+
+def backup_once(path: Path) -> None:
+    try:
+        text = path.read_text()
+    except OSError:
+        return
+    if MARKER in text[:400]:
+        return
+    BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    dest = BACKUP_DIR / f"gtk-{stamp}-{path.parent.name}-{path.name}"
+    dest.write_text(text)
+
+
+def write_files(files: dict[Path, str], check: bool) -> list[Path]:
+    changed: list[Path] = []
+    for path, content in files.items():
+        try:
+            current = path.read_text()
+        except OSError:
+            current = None
+        if current == content:
+            continue
+        changed.append(path)
+        if check:
+            continue
+        backup_once(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(content)
+        os.replace(tmp, path)
+    return changed
+
+
+def main() -> int:
+    if "--remover" in sys.argv:
+        for version in ("gtk-3.0", "gtk-4.0"):
+            for name in ("gtk.css", "gtk-dark.css"):
+                if remove_import(CONFIG / version / name):
+                    print(f"atualizado: {CONFIG / version / name}")
+            (CONFIG / version / CSS_NAME).unlink(missing_ok=True)
+        return 0
+    check = "--check" in sys.argv
+    colors = read_colors()
+    if not colors:
+        print(f"tema-gtk: não consegui ler {COLORS_FILE}", file=sys.stderr)
+        return 2
+
+    palette = Palette(colors)
+    theme = theme_name()
+    files = desired_files(palette, theme)
+
+    if "--print" in sys.argv:
+        sys.stdout.write(files[CONFIG / "gtk-4.0" / CSS_NAME])
+        return 0
+
+    changed = write_files(files, check)
+    wanted_theme = "Adwaita-dark" if palette.is_dark else "Adwaita"
+    wanted_scheme = "prefer-dark" if palette.is_dark else "default"
+    stale_prefs = []
+    if gsettings_get("gtk-theme", "") != wanted_theme:
+        stale_prefs.append("gtk-theme")
+    if gsettings_get("color-scheme", "") != wanted_scheme:
+        stale_prefs.append("color-scheme")
+    if not check:
+        if "gtk-theme" in stale_prefs:
+            gsettings_set("gtk-theme", wanted_theme)
+        if "color-scheme" in stale_prefs:
+            gsettings_set("color-scheme", wanted_scheme)
+
+    if check:
+        if changed or stale_prefs:
+            for path in changed:
+                print(f"desatualizado: {path}")
+            for key in stale_prefs:
+                print(f"desatualizado: gsettings {key}")
+            return 1
+        return 0
+
+    for path in changed:
+        print(f"atualizado: {path}")
+    for key in stale_prefs:
+        print(f"atualizado: gsettings {key}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

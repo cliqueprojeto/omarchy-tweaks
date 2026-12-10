@@ -1,0 +1,6 @@
+Qt_6 {
+  global:
+    _ZN13QQmlComponentC1EP10QQmlEngineRK4QUrlP7QObject;
+    _ZN13QQmlComponentC1EP10QQmlEngineRK4QUrlNS_15CompilationModeEP7QObject;
+  local: *;
+};

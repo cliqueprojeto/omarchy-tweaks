@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <!-- Omarchy Tweaks — Bruno Albertini (MIT). Pasta com chave de ajuste. -->
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="#1a1b26"/>
+  <path d="M11 20a4 4 0 0 1 4-4h10l4 4h20a4 4 0 0 1 4 4v20a4 4 0 0 1-4 4H15a4 4 0 0 1-4-4z" fill="#7aa2f7"/>
+  <path d="M11 26h42v18a4 4 0 0 1-4 4H15a4 4 0 0 1-4-4z" fill="#89b4fa"/>
+  <circle cx="44" cy="42" r="9" fill="#1a1b26"/>
+  <path d="M40.5 45.5l7-7M46.5 37.5a3 3 0 1 0 2 2" stroke="#e0af68" stroke-width="2.6" stroke-linecap="round" fill="none"/>
+</svg>
