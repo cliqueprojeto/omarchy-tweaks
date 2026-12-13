@@ -27,7 +27,7 @@
   "feature.foco-clique.title": "Click brings window to front",
   "feature.foco-clique.desc": "Click anywhere on a window, on any monitor, and it takes focus and comes to the front at once, keeping its size and state. Focus stays put while the mouse just passes by.",
   "feature.alt-tab.title": "Alt+Tab by recent use",
-  "feature.alt-tab.desc": "One press goes back to the previous window; repeated presses walk the sequence of open windows.",
+  "feature.alt-tab.desc": "Return to the previous window or keep pressing to cycle through windows on visible workspaces across monitors.",
   "feature.alt-tab-mac.title": "⌘+Tab, like on a Mac",
   "feature.alt-tab-mac.desc": "Super+Tab (⌘+Tab) does what Alt+Tab does. Workspaces stay on Super+1…9.",
   "feature.wall-janelas.title": "Window wall in the plugin",

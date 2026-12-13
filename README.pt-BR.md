@@ -38,7 +38,7 @@ para ligar ou desligar, com as cores do tema aplicado.
 | Permissões rápidas | Ler, Escrever e Executar por Dono, Grupo e Outros, mais as colunas Permissões e Dono. |
 | Colunas e ordenação | Inclua, remova, reordene e ordene colunas. O arranjo vale para todas as janelas. |
 | Clique traz a janela para a frente | No modo flutuante, a janela clicada sobe na hora. |
-| Alt+Tab pela ordem de uso | Alterna entre as janelas na ordem de uso, e **Super+Tab** faz o mesmo, como o ⌘+Tab do Mac. |
+| Alt+Tab pela ordem de uso | Alterna pela ordem de uso entre as janelas das áreas de trabalho visíveis em todos os monitores. Um clique reinicia a sequência. **Super+Tab** faz o mesmo, como o ⌘+Tab do Mac. |
 | Wall de janelas | Mostra as janelas abertas na aba *Janelas abertas*. |
 | Avisos no tamanho certo | Avisos como *Salvar alterações?* mantêm o próprio tamanho, em vez de abrir do tamanho de um seletor de arquivos. |
 | Diálogos no tema do sistema | As janelas GTK seguem a paleta do tema. *Mapear diálogos* aponta os que estão fora do padrão. |

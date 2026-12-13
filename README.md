@@ -4,7 +4,7 @@
 
 <p align="center">
   <img alt="Omarchy 4.6+" src="https://img.shields.io/badge/Omarchy-4.6%2B-8BDBFA?style=flat-square&labelColor=102942">
-  <img alt="Version" src="https://img.shields.io/badge/version-1.7.1-8BDBFA?style=flat-square&labelColor=102942">
+  <img alt="Version" src="https://img.shields.io/badge/version-1.7.2-8BDBFA?style=flat-square&labelColor=102942">
   <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-8BDBFA?style=flat-square&labelColor=102942">
   <img alt="Languages" src="https://img.shields.io/badge/i18n-EN%20%C2%B7%20PT-8BDBFA?style=flat-square&labelColor=102942">
 </p>
@@ -46,7 +46,7 @@ Developed by **[Bruno Albertini](https://github.com/cliqueprojeto/)**.
 - **Windows that behave:**
   - a click anywhere on a window, on any monitor, focuses it and brings it to the front;
   - focus stays where you click; focus-follows-mouse is optional;
-  - Alt+Tab, and ⌘+Tab on the Super key, switch by recent use.
+  - Alt+Tab and Super+Tab switch by recent use across the workspaces visible on your monitors.
 - **Dock:** window counters on each icon, and live previews when you rest the mouse on it.
 - **Window wall:** every open window, on every monitor (minimized ones too), with live previews, in the *Open windows* tab.
 - **Color studio:**
@@ -100,7 +100,7 @@ click opens *Open windows*. Every row below is a switch in the **Features** tab.
 |:-:|---|---|
 | <img src="assets/readme/ic-foco-clique.png" width="30" alt=""> | **Click brings window to front** | Click anywhere on a window, on any monitor, and it takes focus and comes to the front at once, keeping its size and state. Focus stays put while the mouse just passes by. |
 | <img src="assets/readme/ic-foco-passar.png" width="30" alt=""> | **Focus follows the mouse** | Optional: focus follows the mouse (with reduced sensitivity) instead of clicks. Off by default. |
-| <img src="assets/readme/ic-alt-tab.png" width="30" alt=""> | **Alt+Tab by recent use** | One press goes back to the previous window; repeated presses walk the sequence of open windows. |
+| <img src="assets/readme/ic-alt-tab.png" width="30" alt=""> | **Alt+Tab by recent use** | One press goes back to the most recently used window on a visible workspace. Repeated presses cycle across monitors, and clicking a window starts a fresh sequence. |
 | <img src="assets/readme/ic-alt-tab-mac.png" width="30" alt=""> | **⌘+Tab, like on a Mac** | Super+Tab does what Alt+Tab does. Workspaces stay on Super+1…9. |
 | <img src="assets/readme/ic-wall-janelas.png" width="30" alt=""> | **Window wall in the plugin** | The *Open windows* tab shows every window on every monitor, minimized ones too, with live previews and × to close. |
 

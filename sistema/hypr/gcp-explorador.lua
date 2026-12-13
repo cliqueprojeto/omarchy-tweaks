@@ -51,7 +51,6 @@ local function alive(window)
 end
 
 local dialogs = package.loaded["hypr.dialog-focus"]
-local gestures = package.loaded["hypr.floating-gestures"]
 
 local function is_dialog(window)
   if dialogs and dialogs.is_dialog then return dialogs.is_dialog(window) end
@@ -167,34 +166,41 @@ if M.on("foco-clique") and not M.hover then
       mouse_refocus = false,
       float_switch_override_focus = 0,
     },
+    misc = { mouse_move_focuses_monitor = false },
   })
 end
 
-if M.on("foco-clique") then
-  -- Clique esquerdo em qualquer ponto de uma janela. Duas conferências: logo
-  -- no próximo ciclo (rápido) e outra um instante depois, para quando o
-  -- programa demora a aceitar o foco.
-  local function raise_clicked()
-    if overlay_open() then return end
+local sequence
+if M.on("foco-clique") or M.on("alt-tab") then
+  -- Deixa o Hyprland resolver o clique, inclusive em decorações e nas
+  -- camadas do shell. Uma conferência no próximo ciclo cobre janelas já
+  -- ativas, sem aplicar um clique atrasado após outro movimento ou atalho.
+  local click_id = 0
+  hl.bind("mouse:272", function()
+    sequence = nil
+    click_id = click_id + 1
+    if not M.on("foco-clique") or overlay_open() then return end
     local px, py = vec(safe(hl.get_cursor_pos))
     if not px or over_layer(px, py) then return end
-    local window = safe(hl.get_active_window)
-    if window and raisable(window) and contains(window, px, py) then raise(window) end
-  end
-  safe(function()
-    hl.bind("mouse:272", function()
-      hl.timer(raise_clicked, { timeout = 1, type = "oneshot" })
-      hl.timer(raise_clicked, { timeout = 45, type = "oneshot" })
-    end, { non_consuming = true })
-  end)
+    local id = click_id
+    hl.timer(function()
+      local x, y = vec(safe(hl.get_cursor_pos))
+      if id ~= click_id or x ~= px or y ~= py or overlay_open() or over_layer(px, py) then return end
+      local window = safe(hl.get_active_window)
+      if window and raisable(window) and contains(window, px, py) then raise(window) end
+    end, { timeout = 1, type = "oneshot" })
+  end, { non_consuming = true })
+end
 
+if M.on("foco-clique") or M.on("alt-tab") then
   -- Troca de foco por teclado, dock ou atalho. Só quando a janela ativa
   -- muda de fato: um painel da barra que toma e devolve o foco do teclado
   -- reativa a mesma janela, e reerguê-la nesse momento fecharia o painel.
   local last_active = nil
   hl.on("window.active", function(window)
     local address = window and window.address
-    if not address or address == "" or address == last_active then return end
+    if sequence and address ~= sequence.target then sequence = nil end
+    if not M.on("foco-clique") or not address or address == "" or address == last_active then return end
     last_active = address
     if overlay_open() or not raisable(window) then return end
     if M.hover then
@@ -206,33 +212,91 @@ if M.on("foco-clique") then
   end)
 end
 
--- 11) Alt+Tab. Ligado, vale a ordem de uso recente de floating-gestures.lua
--- (um toque volta à janela anterior; toques seguidos percorrem a sequência).
--- Desligado, volta o ciclo simples do Omarchy.
-local function cycle(reverse)
-  if gestures and gestures.cycle then
-    gestures.cycle(reverse)
-  else
-    hl.dispatch(hl.dsp.window.cycle_next({ next = not reverse }))
-    hl.dispatch(hl.dsp.window.bring_to_top())
+-- 11) Alt+Tab nas áreas de trabalho visíveis. O próprio Hyprland fornece
+-- a ordem global de foco. Uma sequência guarda endereços, pois suas janelas
+-- podem fechar, minimizar ou mudar de área entre dois toques.
+local SEQUENCE_MS = 1200
+
+local function visible_windows()
+  local by_address, ordered = {}, {}
+  for _, monitor in ipairs(hl.get_monitors()) do
+    local workspace = monitor.active_special_workspace or monitor.active_workspace
+    local selector = workspace and workspace.addressable_name
+    for _, window in ipairs(selector and hl.get_workspace_windows(selector) or {}) do
+      local address = window.address
+      if alive(window) and window.accepts_input ~= false and address and not by_address[address] then
+        by_address[address] = window
+        ordered[#ordered + 1] = window
+      end
+    end
   end
+  return by_address, ordered
 end
 
-if not M.on("alt-tab") then
-  o.rebind("ALT + TAB", "Focus on next window", function()
-    hl.dispatch(hl.dsp.window.cycle_next())
-    hl.dispatch(hl.dsp.window.bring_to_top())
-  end)
-  o.rebind("ALT + SHIFT + TAB", "Focus on previous window", function()
-    hl.dispatch(hl.dsp.window.cycle_next({ next = false }))
-    hl.dispatch(hl.dsp.window.bring_to_top())
-  end)
-elseif M.on("alt-tab-mac") then
-  -- ⌘ é a tecla Super: Super+Tab e Super+Shift+Tab percorrem as janelas
-  -- recentes. Trocar de área de trabalho continua em Super+1…9 e
-  -- Super+Ctrl+Tab (área anterior).
-  o.rebind("SUPER + TAB", "Focus and raise next window (macOS)", function() cycle(false) end)
-  o.rebind("SUPER + SHIFT + TAB", "Focus and raise previous window (macOS)", function() cycle(true) end)
+local function cycle_default(reverse)
+  hl.dispatch(hl.dsp.window.cycle_next({ next = not reverse }))
+  hl.dispatch(hl.dsp.window.bring_to_top())
+end
+
+local function cycle(reverse)
+  local current = hl.get_active_window()
+  local address = current and current.address
+  local windows, ordered = visible_windows()
+  if #ordered == 0 then return end
+
+  if not sequence or sequence.target ~= address then
+    table.sort(ordered, function(a, b)
+      local rank_a, rank_b = a.focus_history_id or -1, b.focus_history_id or -1
+      if rank_a < 0 then rank_a = math.huge end
+      if rank_b < 0 then rank_b = math.huge end
+      if rank_a == rank_b then return a.address < b.address end
+      return rank_a < rank_b
+    end)
+    local addresses = {}
+    local index = reverse and 1 or #ordered
+    for i, window in ipairs(ordered) do
+      addresses[i] = window.address
+      if window.address == address then index = i end
+    end
+    sequence = { addresses = addresses, index = index }
+  end
+
+  local selected = sequence
+  local addresses = selected.addresses
+  for _ = 1, #addresses do
+    selected.index = (selected.index - 1 + (reverse and -1 or 1)) % #addresses + 1
+    local target = addresses[selected.index]
+    local window = windows[target]
+    if window and target ~= address then
+      selected.target = target
+      hl.dispatch(hl.dsp.focus({ window = window }))
+      local focused = hl.get_active_window()
+      if focused and focused.address == target then
+        if raisable(focused) and not overlay_open() then raise(focused) end
+        -- O objeto da sequência identifica este toque, mesmo quando outro
+        -- toque selecionar o mesmo endereço depois de completar a volta.
+        sequence = { addresses = addresses, index = selected.index, target = target }
+        local step = sequence
+        hl.timer(function()
+          if sequence == step then sequence = nil end
+        end, { type = "oneshot", timeout = SEQUENCE_MS })
+        return
+      end
+    end
+  end
+  sequence = nil
+end
+
+if M.on("alt-tab") then
+  o.rebind("ALT + TAB", "Focus and raise next window", function() cycle(false) end)
+  o.rebind("ALT + SHIFT + TAB", "Focus and raise previous window", function() cycle(true) end)
+  if M.on("alt-tab-mac") then
+    o.rebind("SUPER + TAB", "Focus and raise next window (macOS)", function() cycle(false) end)
+    o.rebind("SUPER + SHIFT + TAB", "Focus and raise previous window (macOS)", function() cycle(true) end)
+  end
+else
+  o.rebind("ALT + TAB", "Focus on next window", function() cycle_default(false) end)
+  o.rebind("ALT + SHIFT + TAB", "Focus on previous window", function() cycle_default(true) end)
 end
 
 -- 3) Diálogos proporcionais. Alguns apps XWayland abrem todas as janelas
