@@ -1,0 +1,70 @@
+# Lançamento: quando a main recebe uma versão nova em manifest.json, gera o
+# pacote, o instalador .run e as somas SHA-256 e publica o release v<versão>.
+# O painel do plugin procura esse release para avisar e instalar atualizações.
+# Notas: .github/notas/<versão>.md (sem o arquivo, o GitHub gera a lista).
+name: Lançamento
+
+on:
+  push:
+    branches: [main]
+    paths: [manifest.json]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  lancar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Versão
+        id: v
+        run: |
+          v=$(jq -r .version manifest.json)
+          [[ $v =~ ^[0-9]+(\.[0-9]+){1,3}$ ]] || { echo "versão inválida: $v"; exit 1; }
+          echo "versao=$v" >>"$GITHUB_OUTPUT"
+          if gh release view "v$v" >/dev/null 2>&1; then echo "existe=1" >>"$GITHUB_OUTPUT"; fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Conferir
+        if: steps.v.outputs.existe != '1'
+        run: |
+          sudo apt-get install -y -qq lua5.4 >/dev/null
+          bash -n bin/gcp-explorador instalar.sh
+          luac5.4 -p sistema/hypr/gcp-explorador.lua
+          for j in manifest.json catalogo.json i18n/*.json; do jq -e . "$j" >/dev/null; done
+          lua5.4 tests/hypr_spec.lua
+          bash tests/acoes_rapidas_test.sh
+          bash tests/files_padrao_test.sh
+
+      - name: Pacotes
+        if: steps.v.outputs.existe != '1'
+        run: |
+          v=${{ steps.v.outputs.versao }}
+          mkdir dist
+          git archive --format=tar.gz --prefix=albertini.omarchy-tweaks/ -o "dist/omarchy-tweaks-$v.tar.gz" HEAD
+          run="dist/omarchy-tweaks-$v-instalador.run"
+          python3 - "$run" <<'PY'
+          import re, sys
+          s = open("empacotar.sh").read()
+          cab = re.search(r"cat <<'CAB'\n(.*?)\nCAB\n", s, re.S).group(1)
+          open(sys.argv[1], "w").write(cab + "\n__PACOTE__\n")
+          PY
+          git archive --format=tar.gz --prefix=omarchy-tweaks/ HEAD | base64 -w 76 >>"$run"
+          chmod +x "$run"
+          cd dist
+          for f in *.tar.gz *.run; do sha256sum "$f" >"$f.sha256"; done
+          sha256sum -c ./*.sha256
+
+      - name: Publicar
+        if: steps.v.outputs.existe != '1'
+        run: |
+          v=${{ steps.v.outputs.versao }}
+          notas=(--generate-notes)
+          [[ -f .github/notas/$v.md ]] && notas=(--notes-file ".github/notas/$v.md")
+          gh release create "v$v" dist/* --title "Omarchy Tweaks $v" --target "$GITHUB_SHA" "${notas[@]}"
+        env:
+          GH_TOKEN: ${{ github.token }}
