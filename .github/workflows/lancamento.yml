@@ -39,6 +39,7 @@ jobs:
           lua5.4 tests/hypr_spec.lua
           bash tests/acoes_rapidas_test.sh
           bash tests/files_padrao_test.sh
+          bash tests/instalar_test.sh
 
       - name: Pacotes
         if: steps.v.outputs.existe != '1'
@@ -66,5 +67,9 @@ jobs:
           notas=(--generate-notes)
           [[ -f .github/notas/$v.md ]] && notas=(--notes-file ".github/notas/$v.md")
           gh release create "v$v" dist/* --title "Omarchy Tweaks $v" --target "$GITHUB_SHA" "${notas[@]}"
+          # O atualizador do plugin só aceita versões imutáveis.
+          if [[ $(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$v" --jq .immutable) != true ]]; then
+            echo "::warning::A versão v$v não saiu imutável: ligue Settings › General › Releases › Enable release immutability; o atualizador do plugin recusa versões mutáveis."
+          fi
         env:
           GH_TOKEN: ${{ github.token }}

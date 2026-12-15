@@ -51,7 +51,7 @@ para ligar ou desligar, com as cores do tema aplicado.
 | Avisos no tamanho certo | Avisos como *Salvar alterações?* mantêm o próprio tamanho, em vez de abrir do tamanho de um seletor de arquivos. |
 | Diálogos no tema do sistema | As janelas GTK seguem a paleta do tema. *Mapear diálogos* aponta os que estão fora do padrão. |
 | Estúdio de cores | Seletor de cores, captura da tela, formatos, contraste, paletas e cores salvas com nome. |
-| Avisar de atualizações | Uma vez por dia procura uma versão nova no GitHub e mostra uma notificação. No painel, o botão **Atualizar** baixa, confere (SHA-256) e aplica a versão nova sem desinstalar. Desligado, nada é verificado. |
+| Avisar de atualizações | Uma vez por dia procura uma versão nova no GitHub e mostra uma notificação. No painel, o botão **Atualizar** busca a versão nova direto do commit da versão imutável no GitHub (conferido com o commit que o GitHub informa para a etiqueta) e a aplica sem desinstalar; se algo falhar, a versão anterior volta. Desligado, nada é verificado. |
 
 ## Estúdio de cores
 

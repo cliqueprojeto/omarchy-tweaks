@@ -140,7 +140,7 @@ click opens *Open windows*. Every row below is a switch in the **Features** tab.
 
 | | Feature | What it does |
 |:-:|---|---|
-| <img src="assets/readme/ic-atualizacoes.png" width="30" alt=""> | **Notify about updates** | Once a day, checks GitHub for a new version and shows a notification. The panel then shows an **Update** button: the new version is downloaded, its checksum verified and applied in place, without uninstalling. Turn this off and nothing is checked. |
+| <img src="assets/readme/ic-atualizacoes.png" width="30" alt=""> | **Notify about updates** | Once a day, checks GitHub for a new version and shows a notification. The panel then shows an **Update** button: the new version is fetched straight from the immutable GitHub release's tagged commit (checked against the commit GitHub reports for that tag) and applied in place, without uninstalling; if anything fails, the previous version is put back. Turn this off and nothing is checked. |
 
 <a id="install"></a>
 <p><img src="assets/readme/h-instalar.png" height="44" alt="Install"></p>
@@ -204,7 +204,7 @@ the first time, under `~/.local/state/omarchy-tweaks/backups/`.
 
 **Privacy and safety:**
 - The only network request is the update check: once a day it asks GitHub for the latest version of this plugin. Nothing about you or your files is sent, and turning off *Notify about updates* stops it.
-- Updates are installed only when you press **Update**, from this repository's releases, after their SHA-256 checksum is verified.
+- Updates are installed only when you press **Update**, and only from an immutable release of this repository: the updater clones the release tag with git and refuses it unless the commit matches the one GitHub's API reports for that tag. No separately built archive is executed.
 - It doesn't use `sudo`.
 - It doesn't read your files beyond what Files shows.
 

@@ -66,8 +66,18 @@ while (($#)); do case "$1" in -o) out=$2; shift 2 ;; -H|--max-time) shift 2 ;; -
 echo "curl $url" >>"$LOG"
 nome=${url##*/}
 [[ $url == */releases/latest ]] && nome=latest.json
+[[ $url == */releases/tags/* ]] && nome="release-$nome.json"
+[[ $url == */commits/* ]] && nome="commit-$nome.json"
 [[ -f $REDE/$nome ]] || exit 22
 if [[ -n $out ]]; then cp "$REDE/$nome" "$out"; else cat "$REDE/$nome"; fi
+EOF
+# git: um clone de https://github.com/... vem do repositório local $REDE/repo.git.
+GIT_REAL=$(command -v git)
+cat >"$T/stub/git" <<EOF
+#!/usr/bin/env bash
+args=()
+for a in "\$@"; do [[ \$a == https://github.com/* ]] && { echo "git clone \$a" >>"$LOG"; a="\$REDE/repo.git"; }; args+=("\$a"); done
+exec "$GIT_REAL" "\${args[@]}"
 EOF
 chmod +x "$T"/stub/*
 export REDE="$T/rede"
@@ -142,36 +152,50 @@ echo '{"tag_name":"v1.2.3; rm -rf x"}' >"$REDE/latest.json"
 "$CLI" atualizacoes verificar --forcar >/dev/null
 ok "verificar: rótulo inválido ignorado" "jq -e '.nova == null' '$STATE/atualizacao.json' >/dev/null"
 
-# Pacote falso da versão 9.9.9: instalar.sh só registra a chamada e grava o manifesto.
+# Versão falsa 9.9.9 num repositório com a etiqueta v9.9.9: instalar.sh só
+# registra a chamada e grava o manifesto.
 echo '{"tag_name":"v9.9.9"}' >"$REDE/latest.json"
-mkdir -p "$T/pkg/omarchy-tweaks-9.9.9"
-jq '.version = "9.9.9"' "$RAIZ/manifest.json" >"$T/pkg/omarchy-tweaks-9.9.9/manifest.json"
-cat >"$T/pkg/omarchy-tweaks-9.9.9/instalar.sh" <<EOF
+FONTE="$T/fonte"
+mkdir -p "$FONTE"
+jq '.version = "9.9.9"' "$RAIZ/manifest.json" >"$FONTE/manifest.json"
+cat >"$FONTE/instalar.sh" <<EOF
 #!/usr/bin/env bash
 echo "instalar.sh SEM_REINICIO=\${OMARCHY_TWEAKS_SEM_REINICIO:-}" >>"$LOG"
 cp "\$(dirname "\$0")/manifest.json" "$PLUGIN/manifest.json"
 EOF
-(cd "$T/pkg" && tar -czf "$REDE/omarchy-tweaks-9.9.9.tar.gz" omarchy-tweaks-9.9.9)
-(cd "$REDE" && sha256sum omarchy-tweaks-9.9.9.tar.gz >omarchy-tweaks-9.9.9.tar.gz.sha256)
+"$GIT_REAL" -C "$FONTE" init -q && "$GIT_REAL" -C "$FONTE" add -A &&
+  "$GIT_REAL" -C "$FONTE" -c user.name=t -c user.email=t@t commit -qm v9.9.9 && "$GIT_REAL" -C "$FONTE" tag v9.9.9
+"$GIT_REAL" clone -q --bare "$FONTE" "$REDE/repo.git"
+COMMIT=$("$GIT_REAL" -C "$FONTE" rev-parse HEAD)
+versao() { # versao <imutável> <sha informado>
+  printf '{"tag_name":"v9.9.9","immutable":%s,"draft":false,"prerelease":false}\n' "$1" >"$REDE/release-v9.9.9.json"
+  printf '{"sha":"%s"}\n' "$2" >"$REDE/commit-v9.9.9.json"
+}
 
-# Soma errada: nada é instalado.
-cp "$REDE/omarchy-tweaks-9.9.9.tar.gz.sha256" "$T/sha.bom"
-printf '%064d  omarchy-tweaks-9.9.9.tar.gz\n' 0 >"$REDE/omarchy-tweaks-9.9.9.tar.gz.sha256"
+# Versão mutável: nada é baixado nem instalado.
+versao false "$COMMIT"
 : >"$LOG"
 "$CLI" atualizar >/dev/null; rc=$?
-ok "atualizar: soma SHA-256 errada recusa" "[[ $rc != 0 ]] && ! grep -q instalar.sh '$LOG'"
+ok "atualizar: versão mutável é recusada" "[[ $rc != 0 ]] && ! grep -q 'git clone' '$LOG' && ! grep -q instalar.sh '$LOG'"
 ok "atualizar: estado de erro" "jq -e '.estado == \"erro\"' '$STATE/atualizacao.json' >/dev/null"
-ok "atualizar: não deixa temporários" "! ls -d '$STATE'/.atualizacao.* >/dev/null 2>&1"
-cp "$T/sha.bom" "$REDE/omarchy-tweaks-9.9.9.tar.gz.sha256"
+# Commit diferente do que o GitHub informa para a etiqueta: recusa.
+versao true "$(printf '%040d' 0)"
 : >"$LOG"
 "$CLI" atualizar >/dev/null; rc=$?
-ok "atualizar: instala por cima, sem desinstalar" "[[ $rc == 0 ]] && grep -q 'instalar.sh SEM_REINICIO=1' '$LOG'"
+ok "atualizar: commit diferente do da etiqueta recusa" "[[ $rc != 0 ]] && ! grep -q instalar.sh '$LOG'"
+ok "atualizar: não deixa temporários" "! ls -d '$STATE'/.atualizacao.* >/dev/null 2>&1"
+ok "atualizar: não usa pacote nem .sha256" "! grep -q 'tar.gz' '$LOG'"
+# Imutável e com o commit certo: instala exatamente esse commit.
+versao true "$COMMIT"
+: >"$LOG"
+"$CLI" atualizar >/dev/null; rc=$?
+ok "atualizar: instala o commit da etiqueta, sem desinstalar" "[[ $rc == 0 ]] && grep -q 'git clone https://github.com/cliqueprojeto/omarchy-tweaks.git' '$LOG' && grep -q 'instalar.sh SEM_REINICIO=1' '$LOG'"
 ok "atualizar: versão nova no manifesto" "[[ \$(jq -r .version '$PLUGIN/manifest.json') == 9.9.9 ]]"
 ok "atualizar: estado atualizado" "jq -e '.estado == \"atualizado\" and .atual == \"9.9.9\" and .nova == null' '$STATE/atualizacao.json' >/dev/null"
 ok "atualizar: recarrega o shell depois" "grep -q 'systemd-run .*omarchy restart shell' '$LOG'"
 : >"$LOG"
 "$CLI" atualizar >/dev/null
-ok "atualizar: já em dia não baixa de novo" "! grep -q 'tar.gz' '$LOG'"
+ok "atualizar: já em dia não baixa de novo" "! grep -q 'git clone' '$LOG'"
 
 # Instalação pelo Omarchy (clone git): usa omarchy plugin update.
 git -C "$PLUGIN" init -q

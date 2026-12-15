@@ -584,8 +584,11 @@ cmd_verificar() {
 # clone git: a verificação busca o repositório de origem e a atualização usa
 # `omarchy plugin update`, que só avança (fast-forward) e valida. Instalado pelo
 # instalador .run, a verificação lê a última versão publicada no GitHub e a
-# atualização baixa o pacote dessa versão, confere o SHA-256 e o instala por
-# cima, sem desinstalar. A verificação diária só roda com a chave "Avisar de
+# atualização baixa essa versão e a instala por cima, sem
+# desinstalar. Só é aceita uma versão imutável do GitHub (a etiqueta dela não
+# pode ser movida nem os arquivos trocados) e o que se instala é o próprio
+# commit dessa etiqueta, baixado com git e comparado ao SHA que a API do
+# GitHub informa; nenhum pacote montado à parte é executado. A verificação diária só roda com a chave "Avisar de
 # atualizações" ligada; o botão Atualizar é sempre um pedido explícito.
 REPO="cliqueprojeto/omarchy-tweaks"
 ATUALIZACAO="$STATE/atualizacao.json"
@@ -669,22 +672,33 @@ cmd_atualizar() {
       echo "Omarchy Tweaks $atual já está em dia."
       return 0
     fi
-    local tmp pacote url dir
+    local tmp dir versao_json commit obtido
+    command -v git >/dev/null || atualizacao_falhou "O git é necessário para atualizar."
     pasta_estado || exit 1
     tmp=$(mktemp -d "$STATE/.atualizacao.XXXXXX") || exit 1
     # shellcheck disable=SC2064
     trap "rm -rf -- '$tmp'" EXIT
-    pacote="omarchy-tweaks-$nova.tar.gz"
-    url="https://github.com/$REPO/releases/download/v$nova"
-    curl -fsSL --max-time 120 -o "$tmp/$pacote" "$url/$pacote" &&
-      curl -fsSL --max-time 30 -o "$tmp/$pacote.sha256" "$url/$pacote.sha256" &&
-      (cd "$tmp" && sha256sum -c --status "$pacote.sha256") ||
-      atualizacao_falhou "O pacote da versão $nova não pôde ser baixado ou conferido."
-    mkdir "$tmp/pacote" && tar -xzf "$tmp/$pacote" -C "$tmp/pacote" --no-same-owner ||
-      atualizacao_falhou "O pacote da versão $nova está corrompido."
-    dir=$(find "$tmp/pacote" -mindepth 1 -maxdepth 1 -type d | head -1)
-    [[ -n $dir && -f $dir/manifest.json && $(jq -r .version "$dir/manifest.json") == "$nova" && -f $dir/instalar.sh ]] ||
-      atualizacao_falhou "O pacote da versão $nova é inválido."
+    versao_json=$(curl -fsSL --proto '=https' --max-time 20 -H 'Accept: application/vnd.github+json' \
+      "https://api.github.com/repos/$REPO/releases/tags/v$nova" 2>/dev/null) ||
+      atualizacao_falhou "Sem conexão com o GitHub."
+    # Só uma versão imutável: o GitHub não deixa mover a etiqueta dela.
+    jq -e --arg t "v$nova" '.immutable == true and .draft == false and .prerelease == false and .tag_name == $t' \
+      <<<"$versao_json" >/dev/null 2>&1 ||
+      atualizacao_falhou "A versão $nova não está publicada como imutável no GitHub; nada foi instalado."
+    commit=$(curl -fsSL --proto '=https' --max-time 20 -H 'Accept: application/vnd.github+json' \
+      "https://api.github.com/repos/$REPO/commits/v$nova" 2>/dev/null | jq -r '.sha // empty')
+    [[ $commit =~ ^[0-9a-f]{40}$ ]] || atualizacao_falhou "O GitHub não informou o commit da versão $nova."
+    # O código instalado é exatamente o commit da etiqueta (o git confere cada
+    # objeto pelo seu hash); nenhum pacote montado à parte é executado.
+    dir="$tmp/omarchy-tweaks"
+    GIT_TERMINAL_PROMPT=0 timeout 300 git -c advice.detachedHead=false clone --quiet --depth 1 --no-tags \
+      --branch "v$nova" "https://github.com/$REPO.git" "$dir" >/dev/null 2>&1 ||
+      atualizacao_falhou "A versão $nova não pôde ser baixada."
+    obtido=$(git -C "$dir" rev-parse HEAD 2>/dev/null)
+    [[ $obtido == "$commit" ]] ||
+      atualizacao_falhou "O código baixado não é o commit da versão $nova; nada foi instalado."
+    [[ -f $dir/manifest.json && $(jq -r .version "$dir/manifest.json") == "$nova" && -f $dir/instalar.sh ]] ||
+      atualizacao_falhou "A versão $nova é inválida."
     OMARCHY_TWEAKS_SEM_REINICIO=1 bash "$dir/instalar.sh" >/dev/null 2>&1 ||
       atualizacao_falhou "A instalação da versão $nova falhou."
   fi

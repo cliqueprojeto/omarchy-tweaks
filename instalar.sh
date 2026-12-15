@@ -52,21 +52,45 @@ fi
 
 # 1) Plugin: uma cópia limpa (sem links) em ~/.config/omarchy/plugins. Ao
 #    atualizar, a cópia nova toma o lugar da antiga de uma vez, sem remover o
-#    plugin do Omarchy: ele continua habilitado e no mesmo lugar da barra.
+#    plugin do Omarchy: ele continua habilitado e no mesmo lugar da barra. A
+#    versão anterior fica guardada fora da pasta de plugins até a nova se
+#    instalar no sistema; se algo falhar, ela volta ao lugar.
+GUARDA="${XDG_STATE_HOME:-$HOME/.local/state}/omarchy-tweaks/instalacao"
+anterior="" falhou=""
+restaurar() { # restaurar <motivo>
+  if [[ -n $anterior && -d $anterior ]]; then
+    falhou="$GUARDA/versao-que-falhou"
+    rm -rf "$falhou"
+    [[ -e $DEST ]] && mv "$DEST" "$falhou"
+    mv "$anterior" "$DEST"
+    "$DEST/bin/gcp-explorador" instalar --se-preciso >/dev/null 2>&1 || true
+    falha "$1 A versão anterior foi restaurada em $DEST; a cópia da versão $VERSAO ficou em $falhou."
+  fi
+  falha "$1 Rode de novo ./instalar.sh; a cópia está em $DEST."
+}
 if [[ $(readlink -f "$DEST" 2>/dev/null) != "$SRC" ]]; then
   [[ -d $DEST ]] && msg "Atualizando a versão instalada…"
-  novo="$DEST.novo.$$" antigo="$DEST.antigo.$$"
+  mkdir -p "$GUARDA" && chmod 700 "$GUARDA"
+  [[ -L $GUARDA ]] && falha "$GUARDA não pode ser um link."
+  novo="$GUARDA/nova.$$"
+  rm -rf "$novo"
   mkdir -p "$novo"
-  (cd "$SRC" && tar --exclude=.git -cf - .) | (cd "$novo" && tar -xf -)
+  (cd "$SRC" && tar --exclude=.git -cf - .) | (cd "$novo" && tar -xf -) || falha "não foi possível copiar o plugin."
   find "$novo" -type l -delete
-  if [[ -e $DEST ]]; then mv "$DEST" "$antigo"; fi
-  mv "$novo" "$DEST"
-  rm -rf "$antigo"
+  mkdir -p "$(dirname "$DEST")"
+  if [[ -e $DEST ]]; then
+    anterior="$GUARDA/versao-anterior"
+    rm -rf "$anterior"
+    mv "$DEST" "$anterior" || falha "não foi possível guardar a versão instalada."
+  fi
+  mv "$novo" "$DEST" || restaurar "Não foi possível pôr a versão $VERSAO no lugar."
 fi
 
 # 2) Partes de sistema (Hyprland, Files, atalhos, unidades) e o estado.
 msg "Instalando as partes de sistema…"
-"$DEST/bin/gcp-explorador" instalar
+"$DEST/bin/gcp-explorador" instalar || restaurar "A instalação das partes de sistema da versão $VERSAO falhou."
+# Deu certo: a versão anterior guardada pode sair.
+[[ -n $anterior ]] && rm -rf "$anterior"
 
 # 3) Habilita e põe o ícone à direita da barra. Numa instalação nova o shell
 #    só conhece o plugin depois de procurar de novo, o que leva um instante.
