@@ -43,7 +43,7 @@ Developed by **[Bruno Albertini](https://github.com/cliqueprojeto/)**.
   - folder colors and custom folder icons;
   - draggable dividers and configurable list columns;
   - quick permissions, and a "hide extensions" button;
-  - the right-click menu shows the quick actions of your installed apps, with their icons;
+  - the right-click menu shows the quick actions of your installed apps, one submenu per app with its icon, without repeats;
   - Files everywhere: folders and "Show in folder" from Chrome or any app open in Files, never in another file manager.
 - **Windows that behave:**
   - a click anywhere on a window, on any monitor, focuses it and brings it to the front;
@@ -96,7 +96,7 @@ click opens *Open windows*. Every row below is a switch in the **Features** tab.
 | <img src="assets/readme/ic-ocultar-extensoes.png" width="30" alt=""> | **Hide extensions button** | A `.ext` button hides extensions from names, including in the *Save* field. The extension is added back when you save, so the file keeps its type. |
 | <img src="assets/readme/ic-permissoes.png" width="30" alt=""> | **Quick permissions** | Right-click › *Permissions…*: Owner, Group and Others with Read/Write/Execute, quick presets, and **Remove**. Adds Permissions and Owner columns to the list view. |
 | <img src="assets/readme/ic-colunas.png" width="30" alt=""> | **Columns and sorting** | In list view, add, remove, reorder and sort columns (Type, Created, Modified…). The layout applies to every window. |
-| <img src="assets/readme/ic-acoes-rapidas.png" width="30" alt=""> | **Quick actions in Files** | Right-click files to see the quick actions your installed apps provide, straight in the menu with their icons, not hidden in a submenu. It reads KDE/Dolphin service menus, Nemo actions, file-manager actions, Thunar custom actions and Nautilus/Nemo/Caja scripts, and only shows actions that fit the selected file types. |
+| <img src="assets/readme/ic-acoes-rapidas.png" width="30" alt=""> | **Quick actions in Files** | Right-click files to see the quick actions your installed apps provide, each app in its own submenu with the app's small icon (an app with a single action keeps it straight in the menu). The same action registered for several file managers shows once. It reads KDE/Dolphin service menus, Nemo actions, file-manager actions, Thunar custom actions and Nautilus/Nemo/Caja scripts, and only shows actions that fit the selected file types. |
 | <img src="assets/readme/ic-files-padrao.png" width="30" alt=""> | **Files everywhere** | Folders and *Show in folder* from any app (Chrome, Firefox, code editors, portals) open in Files, with all the tweaks. Other file managers you have installed are hidden from the launcher and from *Open with*, without uninstalling them; switch it off and they come back, with your previous default. |
 | <img src="assets/readme/ic-lixeira.png" width="30" alt=""> | **Mounted drives** | On drives without a trash (cloud drives mounted with FUSE, network shares), *Delete* asks once and deletes for good instead of failing with "couldn't move to the trash". *Delete Permanently…* is always in the menu. |
 

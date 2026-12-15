@@ -191,6 +191,28 @@ public:
         return QUrl::fromLocalFile(path).toString();
     }
 
+    // Aplicativo de uma ação rápida (o submenu em que ela aparece), ou "" para
+    // a ação ficar direto no menu. Vem de grupos.json, ao lado de icones.json.
+    Q_INVOKABLE QString grupoAcao(const QString &plugin, const QString &id) const
+    {
+        if (plugin != QLatin1String("omarchy-tweaks-acoes") || !ativo(QStringLiteral("acoes-rapidas")))
+            return {};
+        const QString data = qEnvironmentVariable("XDG_DATA_HOME");
+        const QString file = (QDir::isAbsolutePath(data) ? data : QDir::homePath() + "/.local/share")
+                             + "/folio/plugins/omarchy-tweaks-acoes/grupos.json";
+        const QFileInfo info(file);
+        const qint64 stamp = info.exists() ? info.lastModified().toMSecsSinceEpoch() ^ info.size() : -1;
+        if (stamp != actionGroupsStamp) {
+            actionGroupsStamp = stamp;
+            actionGroups.clear();
+            const auto object = readJson(file, 1 << 20);
+            for (auto it = object.begin(); it != object.end(); ++it)
+                if (it.value().isString())
+                    actionGroups.insert(it.key(), it.value().toString());
+        }
+        return actionGroups.value(id);
+    }
+
     // Itens em drives montados (nuvem montada em FUSE, rede) e em
     // discos sem lixeira gravável não podem ir para a lixeira: o Folio
     // mostrava "Não foi possível mover para a lixeira". Esses vão direto para
@@ -295,6 +317,8 @@ private:
     mutable QVariantList systemIcons;
     mutable QHash<QString, QString> actionIcons;
     mutable qint64 actionIconsStamp = -2;
+    mutable QHash<QString, QString> actionGroups;
+    mutable qint64 actionGroupsStamp = -2;
     QFileSystemWatcher watcher;
     QVariantMap flags;
     bool hide = false;

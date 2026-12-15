@@ -113,5 +113,32 @@ rm "$XDG_DATA_HOME/nautilus/scripts/Meu_script.sh"
 ok "removed script: rebuilt" "[[ \$(jq '.actions | length' $M) == 4 ]]"
 "$RAIZ/bin/acoes-rapidas" remover
 ok "remover deletes plugin" "[[ ! -e $P ]]"
+# Ações do mesmo aplicativo: um submenu com o nome e o ícone do programa, sem
+# o nome dele no rótulo e sem as repetidas (Dolphin + Nemo + script solto).
+rm -rf "$XDG_DATA_HOME/kio/servicemenus"/* "$XDG_DATA_HOME/nemo/actions"/* "$XDG_DATA_HOME/file-manager/actions"/* \
+  "$XDG_CONFIG_HOME/Thunar/uca.xml" "$XDG_DATA_HOME/nautilus/scripts"/*
+mkdir -p "$T/usr/share/applications" "$T/bin"
+printf '#!/bin/sh\n"%s/registrar" pdftool "$@"\n' "$T" >"$T/bin/pdf-tool"; chmod +x "$T/bin/pdf-tool"
+printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Name=PDF Tool' 'Name[pt_BR]=Ferramenta PDF' 'Icon=pdf-tool' \
+  "Exec=$T/bin/pdf-tool %F" >"$T/usr/share/applications/com.exemplo.PdfTool.desktop"
+printf '%s\n' '[Desktop Entry]' 'Type=Service' 'MimeType=application/pdf;' 'Actions=combinar;converter;' 'X-KDE-Submenu=PDF Tool' '' \
+  '[Desktop Action combinar]' 'Name=PDF Tool — Combinar em um PDF' "Exec=$T/bin/pdf-tool --combinar %F" '' \
+  '[Desktop Action converter]' 'Name=Converter para PDF' "Exec=$T/bin/pdf-tool --converter %F" \
+  >"$XDG_DATA_HOME/kio/servicemenus/pdftool.desktop"
+printf '%s\n' '[Nemo Action]' 'Active=true' 'Name=PDF Tool — Combinar em um PDF' "Exec=$T/bin/pdf-tool --combinar %F" \
+  'Selection=notnone' 'Extensions=pdf;' >"$XDG_DATA_HOME/nemo/actions/pdftool-combinar.nemo_action"
+printf '#!/bin/sh\nexec "%s/bin/pdf-tool" --combinar "$@"\n' "$T" >"$XDG_DATA_HOME/nautilus/scripts/Combinar em um PDF"
+printf '#!/bin/sh\ntrue\n' >"$XDG_DATA_HOME/nautilus/scripts/Sozinho.sh"
+chmod +x "$XDG_DATA_HOME/nautilus/scripts/Combinar em um PDF" "$XDG_DATA_HOME/nautilus/scripts/Sozinho.sh"
+LANG=pt_BR.UTF-8 "$RAIZ/bin/acoes-rapidas" gerar --quieto
+G="$P/grupos.json"
+ok "duplicates removed" "[[ \$(jq '.actions | length' $M) == 3 ]]"
+ok "app prefix stripped" "jq -e '[.actions[].label] | (index(\"Combinar em um PDF\") != null) and (map(test(\"PDF Tool\")) | any | not)' $M >/dev/null"
+ok "grouped under localized app name" "[[ \$(jq '[.[] | select(. == \"Ferramenta PDF\")] | length' $G) == 2 ]]"
+ok "single action stays top-level" "[[ \$(jq --arg i \"\$(id Sozinho)\" 'has(\$i)' $G) == false ]]"
+ok "group icon from app" "jq -e '.[\"grupo:Ferramenta PDF\"] | endswith(\"pdf-tool.png\")' $P/icones.json >/dev/null"
+(cd "$P" && FOLIO_PLUGIN_DIR="$P" ./executar "$(id 'Combinar em um PDF')" "$f1"); sleep 1
+ok "grouped action still runs" "[[ \$(head -1 '$T/saida/pdftool' 2>/dev/null) == --combinar ]]"
+"$RAIZ/bin/acoes-rapidas" remover
 echo "falhas: $falhas"
 exit $(( falhas > 0 ))

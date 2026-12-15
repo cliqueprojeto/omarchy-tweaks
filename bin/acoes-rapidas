@@ -199,6 +199,7 @@ def kde_servicemenus():
                 found = action(path, key, localized(a, "Name"), a.get("Icon", entry.get("Icon", "")), run,
                                types, files_only, single, truthy(a.get("Terminal", "")))
                 if found:
+                    found["submenu"] = localized(entry, "X-KDE-Submenu").get("", "")
                     out.append(found)
     return out
 
@@ -336,16 +337,145 @@ def all_actions():
             found += reader()
         except Exception as e:  # um leitor com problema não derruba os outros
             print(f"acoes-rapidas: {reader.__name__}: {e}", file=sys.stderr)
-    # Duplicadas (o mesmo programa registrado para dois gerenciadores).
-    unique, seen = [], set()
-    for a in found:
-        sig = (a["names"][""].lower(), a["run"].get("exec", ""))
-        if sig in seen:
+    return agrupar(found)[:MAX_ACTIONS]
+
+
+# --- Aplicativos: cada ação vai para o submenu do programa que a instalou ---
+
+SEPARADORES = re.compile(r"\s+[—–-]\s+|:\s+")
+
+
+def chave(texto):
+    return re.sub(r"[^a-z0-9]", "", (texto or "").lower())
+
+
+def aplicativos():
+    """Atalhos de aplicativos instalados, por nome de arquivo, programa e nome:
+    chave → {"nome", "icone"}."""
+    indice = {}
+    for d in data_dirs():
+        pasta = d / "applications"
+        if not pasta.is_dir():
             continue
-        seen.add(sig)
+        for f in sorted(pasta.glob("*.desktop")):
+            entry = read_desktop(f)
+            if not entry or not entry.has_section("Desktop Entry"):
+                continue
+            e = entry["Desktop Entry"]
+            if e.get("Type", "Application") != "Application" or truthy(e.get("Hidden", "")):
+                continue
+            nome = localized(e, "Name")
+            if not nome.get(""):
+                continue
+            info = {"nome": nome, "icone": e.get("Icon", "")}
+            chaves = [f.stem, f.stem.split(".")[-1], nome[""]]
+            try:
+                prog = shlex.split(e.get("Exec", ""))
+                prog = [x for x in prog if "=" not in x or x.startswith("/")]
+                if prog and os.path.basename(prog[0]) in ("env", "flatpak"):
+                    prog = [x for x in prog[1:] if not x.startswith("-") and x != "run"]
+                if prog:
+                    chaves.append(os.path.basename(prog[0]))
+            except ValueError:
+                pass
+            for c in chaves:
+                c = chave(c)
+                if len(c) >= 3:
+                    indice.setdefault(c, info)
+    return indice
+
+
+def programa(run):
+    """O programa que a ação chama (sem env, sh -c, python...)."""
+    try:
+        partes = shlex.split(run.get("exec", ""))
+    except ValueError:
+        return ""
+    while partes:
+        base = os.path.basename(partes[0])
+        if "=" in partes[0] and not partes[0].startswith("/"):
+            partes = partes[1:]
+        elif base in ("env", "nohup", "setsid", "xdg-terminal-exec", "python", "python3", "perl", "ruby", "node"):
+            partes = [x for x in partes[1:] if not x.startswith("-")]
+        elif base in ("sh", "bash", "zsh", "dash") and len(partes) > 2 and partes[1] == "-c":
+            try:
+                partes = shlex.split(partes[2])
+            except ValueError:
+                return ""
+        elif base in ("sh", "bash", "zsh", "dash"):
+            partes = [x for x in partes[1:] if not x.startswith("-")]
+        else:
+            return partes[0]
+    return ""
+
+
+def nome_local(nomes):
+    """O nome no idioma da sessão (pt_BR, depois pt), senão o padrão."""
+    idioma = re.split(r"[.@]", os.environ.get("LC_ALL") or os.environ.get("LC_MESSAGES") or os.environ.get("LANG") or "")[0]
+    for k in (idioma, idioma.split("_")[0]):
+        if k and nomes.get(k):
+            return nomes[k]
+    return nomes.get("", "")
+
+
+def agrupar(acoes):
+    """Dá a cada ação o aplicativo dela (nome e ícone, do atalho do programa),
+    tira o nome do aplicativo do começo do rótulo ("App — Ação" → "Ação") e
+    descarta repetidas: o mesmo programa costuma registrar a mesma ação para
+    o Dolphin, o Nemo e o Nautilus."""
+    indice = aplicativos()
+    for a in acoes:
+        rotulo = a["names"][""]
+        prefixo = SEPARADORES.split(rotulo, 1)[0] if SEPARADORES.search(rotulo) else ""
+        candidatos = [a.get("submenu", ""), prefixo, Path(a["source"]).stem]
+        prog = programa(a["run"])
+        if prog:
+            candidatos += [os.path.basename(prog)] + [x for x in Path(prog).parts[-3:-1]]
+        info = None
+        for c in candidatos:
+            c = chave(c)
+            if len(c) < 3:
+                continue
+            info = indice.get(c) or next((v for k, v in indice.items() if len(k) >= 4 and len(c) >= 4 and (k.startswith(c) or c.startswith(k))), None)
+            if info:
+                break
+        if info:
+            a["grupo"], a["grupo_icone"], a["grupo_nomes"] = nome_local(info["nome"]), info["icone"], {}
+        elif a.get("submenu") or prefixo:
+            a["grupo"], a["grupo_icone"], a["grupo_nomes"] = a.get("submenu") or prefixo, a["icon"], {}
+        else:
+            a["grupo"], a["grupo_icone"], a["grupo_nomes"] = "", "", {}
+        # Rótulo dentro do submenu, sem o nome do aplicativo.
+        curtos = {}
+        for lang, texto in a["names"].items():
+            partes = SEPARADORES.split(texto, 1)
+            if a["grupo"] and len(partes) == 2 and chave(partes[0]) and (
+                    chave(partes[0]) in chave(a["grupo"]) or chave(a["grupo"]) in chave(partes[0]) or chave(partes[0]) == chave(prefixo)):
+                texto = partes[1]
+            curtos[lang] = texto.strip()
+        a["curtos"] = curtos
+    unicas, vistas = [], set()
+    for a in acoes:
+        assinatura = (chave(a["grupo"]), chave(a["curtos"][""]))
+        if assinatura in vistas:
+            continue
+        vistas.add(assinatura)
         a["id"] = "a" + hashlib.sha1((a["source"] + "\0" + a["key"]).encode()).hexdigest()[:12]
-        unique.append(a)
-    return unique[:MAX_ACTIONS]
+        unicas.append(a)
+    # A mesma ação sem aplicativo conhecido (um script solto que só chama o
+    # programa) repete uma que já está no submenu dele: fica só a do submenu.
+    agrupadas = {chave(a["curtos"][""]) for a in unicas if a["grupo"]}
+    unicas = [a for a in unicas if a["grupo"] or chave(a["curtos"][""]) not in agrupadas]
+    # Submenu só para quem tem duas ações ou mais; com uma, ela fica no menu.
+    contagem = {}
+    for a in unicas:
+        if a["grupo"]:
+            contagem[a["grupo"]] = contagem.get(a["grupo"], 0) + 1
+    for a in unicas:
+        if a["grupo"] and contagem[a["grupo"]] < 2:
+            a["grupo"] = ""
+    unicas.sort(key=lambda a: (a["grupo"].lower(), a["curtos"][""].lower()))
+    return unicas
 
 
 # --- Ícones ----------------------------------------------------------------
@@ -421,9 +551,10 @@ def folio_lang(key):
 
 def build(actions):
     manifest = {"folio": 1, "actions": []}
-    table, icons, catalogs = {}, {}, {}
+    table, icons, catalogs, groups = {}, {}, {}, {}
     for a in actions:
-        label = a["names"][""]
+        nomes = a["curtos"] if a.get("grupo") else a["names"]
+        label = nomes[""]
         # Sem "detach": o executar volta na hora (os programas ficam numa sessão
         # própria) e um erro aparece na barra de status do Files.
         entry = {"id": a["id"], "label": label, "command": ["./executar", a["id"]]}
@@ -436,13 +567,22 @@ def build(actions):
         manifest["actions"].append(entry)
         table[a["id"]] = {"run": a["run"], "terminal": a["terminal"], "workdir": a["workdir"], "label": label,
                           "icon": a["icon"]}
-        icon = find_icon(a["icon"])
+        # Sem ícone próprio, a ação usa o do aplicativo.
+        icon = find_icon(a["icon"]) or find_icon(a.get("grupo_icone", ""))
         if icon:
             icons[a["id"]] = icon
-        for key, text in a["names"].items():
+        if a.get("grupo"):
+            groups[a["id"]] = a["grupo"]
+            gicon = find_icon(a.get("grupo_icone", "")) or icon
+            if gicon:
+                icons.setdefault("grupo:" + a["grupo"], gicon)
+            for key, text in a.get("grupo_nomes", {}).items():
+                if key:
+                    catalogs.setdefault(folio_lang(key), {})[a["grupo"]] = text
+        for key, text in nomes.items():
             if key:
                 catalogs.setdefault(folio_lang(key), {})[label] = text
-    return manifest, table, icons, catalogs
+    return manifest, table, icons, catalogs, groups
 
 
 def signature():
@@ -489,7 +629,7 @@ def cmd_gerar(args):
         if not quiet:
             print("Nenhuma ação rápida instalada.")
         return 0
-    manifest, table, icons, catalogs = build(actions)
+    manifest, table, icons, catalogs, groups = build(actions)
     parent = PLUGIN_DIR.parent
     parent.mkdir(parents=True, exist_ok=True)
     # O Folio só confia numa pasta de plugin do próprio usuário e que só ele
@@ -500,6 +640,7 @@ def cmd_gerar(args):
         write_json(tmp / "manifest.json", manifest)
         write_json(tmp / "acoes.json", table)
         write_json(tmp / "icones.json", icons)
+        write_json(tmp / "grupos.json", groups)
         if catalogs:
             (tmp / "i18n").mkdir(mode=0o755)
             os.chmod(tmp / "i18n", 0o755)
@@ -529,7 +670,8 @@ def cmd_listar(_args):
         icon = find_icon(a["icon"])
         kind = a["run"]["kind"]
         types = ", ".join(a["types"]) or "todos"
-        print(f"{a['names']['']}  [{kind}]  tipos: {types}{'  (só arquivos)' if a['files'] else ''}"
+        grupo = f"{a['grupo']} › {a['curtos']['']}" if a.get("grupo") else a["names"][""]
+        print(f"{grupo}  [{kind}]  tipos: {types}{'  (só arquivos)' if a['files'] else ''}"
               f"{'  (um item)' if a['single'] else ''}\n    ícone: {icon or '—'}\n    fonte: {a['source']}")
     return 0
 

@@ -720,35 +720,98 @@ ACAO_MENU = """        delegate: FolioMenuItem {
         onObjectAdded: (index, object) => fileMenu.insertItem(fileMenu.afterBurn() + index, object)"""
 
 
-def patch_acoes_icones(t):
-    """Ícones nas ações rápidas (plugin omarchy-tweaks-acoes do Folio).
+ACAO_MODELO = 'model: fileMenu.actions.filter(action => action.menu === "main" && !action.targets)'
+ACAO_SUBMENUS = """        delegate: ActionSubMenu { }
+        // Submenus go after the plain entries, whichever are made first.
+        onObjectAdded: (index, object) => fileMenu.insertMenu(fileMenu.afterBurn() + mainActions.count + index, object)
+        onObjectRemoved: (index, object) => fileMenu.removeMenu(object)
+    }
+"""
+ACAO_RAIZ = "FolioMenu {\n    id: fileMenu\n"
 
-    Opcional: se o Folio mudar este trecho, as ações aparecem sem ícone e o
-    resto dos ajustes continua valendo."""
-    if t.count(ACAO_MENU) != 1:
+
+def patch_acoes_icones(t):
+    """Ações rápidas (plugin omarchy-tweaks-acoes do Folio): um submenu por
+    aplicativo, com o ícone dele, e o ícone de cada ação.
+
+    O Folio continua filtrando cada ação pelo tipo dos itens; aqui só se juntam
+    as que sobraram. Opcional: se o Folio mudar estes trechos, as ações
+    aparecem como ele as mostra e o resto dos ajustes continua valendo."""
+    if any(t.count(a) != 1 for a in (ACAO_MENU, ACAO_MODELO, ACAO_SUBMENUS, ACAO_RAIZ)):
         return t
-    return t.replace(ACAO_MENU, """        delegate: FolioMenuItem {
-            id: gcpAcao
-            required property var modelData
-            readonly property string gcpIcone: Recursos.iconesRev >= 0 ? Recursos.iconeAcao(modelData.plugin, modelData.id) : ""
-            text: modelData.label
-            leftPadding: gcpIcone ? 40 : 14
-            Image {
-                visible: !!gcpAcao.gcpIcone && status === Image.Ready
-                source: gcpAcao.gcpIcone
-                x: 14
-                anchors.verticalCenter: parent.verticalCenter
-                width: 18
-                height: 18
-                sourceSize.width: 36
-                sourceSize.height: 36
-                fillMode: Image.PreserveAspectFit
-                asynchronous: true
-                smooth: true
+    t = t.replace(ACAO_RAIZ, ACAO_RAIZ + """    // Entrada com o ícone pequeno de uma ação ou do aplicativo de um submenu.
+    component GcpItem: FolioMenuItem {
+        id: gcpItem
+        property string gcpIcone: subMenu && subMenu.gcpIcone ? subMenu.gcpIcone : ""
+        leftPadding: gcpIcone ? 40 : 14
+        Image {
+            visible: !!gcpItem.gcpIcone && status === Image.Ready
+            source: gcpItem.gcpIcone
+            x: 14
+            anchors.verticalCenter: parent.verticalCenter
+            width: 18
+            height: 18
+            sourceSize.width: 36
+            sourceSize.height: 36
+            fillMode: Image.PreserveAspectFit
+            asynchronous: true
+            smooth: true
+        }
+    }
+    delegate: GcpItem { }
+    // As ações rápidas que aplicam, juntas por aplicativo, na ordem em que vêm.
+    function gcpGrupos(lista) {
+        const grupos = [], porNome = {}
+        if (Recursos.iconesRev < 0)
+            return grupos
+        for (const a of lista) {
+            if (a.menu !== "main" || a.targets)
+                continue
+            const g = Recursos.grupoAcao(a.plugin, a.id)
+            if (!g)
+                continue
+            if (!porNome[g]) {
+                porNome[g] = { nome: g, acoes: [] }
+                grupos.push(porNome[g])
             }
+            porNome[g].acoes.push(a)
+        }
+        return grupos
+    }
+""")
+    t = t.replace(ACAO_MODELO, 'model: fileMenu.actions.filter(action => action.menu === "main" && !action.targets && !Recursos.grupoAcao(action.plugin, action.id))')
+    t = t.replace(ACAO_MENU, """        delegate: GcpItem {
+            required property var modelData
+            gcpIcone: Recursos.iconesRev >= 0 ? Recursos.iconeAcao(modelData.plugin, modelData.id) : ""
+            text: modelData.label
             onTriggered: backend.perform(modelData.plugin, modelData.id, fileMenu.paths)
         }
         onObjectAdded: (index, object) => fileMenu.insertItem(fileMenu.afterBurn() + index, object)""")
+    t = t.replace(ACAO_SUBMENUS, ACAO_SUBMENUS + """    Instantiator {
+        id: gcpSubmenus
+        model: fileMenu.gcpGrupos(fileMenu.actions)
+        delegate: FolioMenu {
+            id: gcpGrupo
+            required property var modelData
+            readonly property string gcpIcone: Recursos.iconesRev >= 0 ? Recursos.iconeAcao("omarchy-tweaks-acoes", "grupo:" + modelData.nome) : ""
+            title: modelData.nome
+            delegate: GcpItem { }
+            Repeater {
+                model: gcpGrupo.modelData.acoes
+                GcpItem {
+                    required property var modelData
+                    gcpIcone: Recursos.iconesRev >= 0 ? Recursos.iconeAcao(modelData.plugin, modelData.id) : ""
+                    text: modelData.label
+                    onTriggered: backend.perform(modelData.plugin, modelData.id, fileMenu.paths)
+                }
+            }
+        }
+        // Logo depois das ações soltas, antes dos submenus dos plugins.
+        onObjectAdded: (index, object) => fileMenu.insertMenu(fileMenu.afterBurn() + mainActions.count + index, object)
+        onObjectRemoved: (index, object) => fileMenu.removeMenu(object)
+    }
+""")
+    return t
 
 
 def patch_place_menu(t):

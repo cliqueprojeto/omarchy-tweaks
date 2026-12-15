@@ -101,7 +101,7 @@
   "colors.palette.rename": "Renomear (ou clique duas vezes no nome)",
   "section.plugin": "Plugin",
   "feature.acoes-rapidas.title": "Ações rápidas no Ficheiros",
-  "feature.acoes-rapidas.desc": "Ao clicar com o botão direito em ficheiros, mostra direto no menu, com os seus ícones, as ações rápidas que as aplicações instaladas oferecem (menus de serviço do KDE/Dolphin, ações do Nemo, scripts do Nautilus, ações do Thunar).",
+  "feature.acoes-rapidas.desc": "Ao clicar com o botão direito em ficheiros, mostra as ações rápidas que as aplicações instaladas oferecem, um submenu por aplicação com o seu ícone e sem repetições (menus de serviço do KDE/Dolphin, ações do Nemo, scripts do Nautilus, ações do Thunar).",
   "feature.janelas-livres.title": "Janelas flutuantes livres",
   "feature.janelas-livres.desc": "Numa área de trabalho flutuante, as janelas nunca passam a mosaico. Arraste para a borda esquerda ou direita para metade, para um canto para um quarto, ou para o topo para maximizar. O botão de mosaico da barra de título abre layouts de encaixe como no Windows (também Super+T).",
   "feature.atualizacoes.title": "Avisar de atualizações",
