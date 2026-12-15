@@ -156,6 +156,38 @@ local function raise(window)
   end)
 end
 
+-- Janela maximizada (ou em tela cheia) que recebe o foco: como no Windows, ela
+-- passa à frente das flutuantes da mesma área. O Hyprland deixa por cima da
+-- maximizada toda flutuante que já subiu uma vez, e só tira essa permissão
+-- quando ela desce na pilha; sem isso, o foco mudava e a janela ficava atrás.
+-- Os diálogos do próprio aplicativo continuam à frente.
+local function maximized_front(window)
+  if not alive(window) or (window.fullscreen or 0) == 0 then return false end
+  local workspace = window.workspace
+  if not workspace or workspace.special ~= false then return false end
+  return true
+end
+
+local function lower_over(window)
+  safe(function()
+    local workspace = window.workspace
+    local selector = workspace.addressable_name or workspace.id
+    for _, other in ipairs(selector and hl.get_workspace_windows(tostring(selector)) or {}) do
+      if other.address ~= window.address and other.floating and not other.pinned and other.mapped
+        and not other.hidden and not (window.pid and other.pid == window.pid and is_dialog(other)) then
+        hl.dispatch(hl.dsp.window.alter_zorder({ window = other, mode = "bottom" }))
+      end
+    end
+  end)
+end
+
+local function can_front(window) return raisable(window) or maximized_front(window) end
+
+local function bring_front(window)
+  if raisable(window) then raise(window)
+  elseif maximized_front(window) then lower_over(window) end
+end
+
 -- As janelas que aparecem num monitor: a área especial aberta nele (com as
 -- fixadas), senão a área de trabalho ativa.
 local function monitor_windows(monitor)
@@ -262,7 +294,7 @@ if M.on("foco-clique") or M.on("alt-tab") or free_floating() then
           window = safe(hl.get_active_window)
         end
       end
-      if window and raisable(window) and contains(window, px, py, titlebar_height(window)) then raise(window) end
+      if window and can_front(window) and contains(window, px, py, titlebar_height(window)) then bring_front(window) end
     end, { timeout = 1, type = "oneshot" })
   end, { non_consuming = true, ignore_mods = true })
 
@@ -288,7 +320,7 @@ if M.on("foco-clique") or M.on("alt-tab") then
     if sequence and address ~= sequence.target then sequence = nil end
     if not M.on("foco-clique") or not address or address == "" or address == last_active then return end
     last_active = address
-    if overlay_open() or not raisable(window) then return end
+    if overlay_open() or not can_front(window) then return end
     if M.hover then
       -- Com foco ao passar o mouse, quem só passou por cima não sobe.
       if reason == FOCUS_REASON_FFM then return end
@@ -297,7 +329,7 @@ if M.on("foco-clique") or M.on("alt-tab") then
         if px and contains(window, px, py) then return end
       end
     end
-    raise(window)
+    bring_front(window)
   end)
 end
 
@@ -395,7 +427,7 @@ local function cycle(reverse)
       safe(function() hl.dispatch(hl.dsp.focus({ window = window })) end)
       local focused = safe(hl.get_active_window)
       if focused and focused.address == target then
-        if raisable(focused) and not overlay_open() then raise(focused) end
+        if can_front(focused) and not overlay_open() then bring_front(focused) end
         -- O objeto da sequência identifica este toque, mesmo quando outro
         -- toque selecionar o mesmo endereço depois de completar a volta.
         sequence = { addresses = addresses, index = selected.index, target = target }
@@ -572,7 +604,9 @@ local function wrap_titlebar_buttons()
         if type(spec) == "table" and (spec.shape == "tile" or (spec.action or ""):find("omarchy%-hyprland%-window%-tile")) then
           local copy = {}
           for k, v in pairs(spec) do copy[k] = v end
-          copy.shape, copy.icon, copy.action = "layouts", "⊞", LAYOUTS_ACTION
+          -- O desenho nativo "tile" (vetorial, no mesmo traço dos outros
+          -- botões) fica; só a ação muda.
+          copy.shape, copy.action = "tile", LAYOUTS_ACTION
           return add(copy, ...)
         end
         return add(spec, ...)

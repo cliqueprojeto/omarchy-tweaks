@@ -72,6 +72,16 @@ EOF
 chmod +x "$T"/stub/*
 export REDE="$T/rede"
 
+# --- plugin ligado: a regra do Omarchy, lida do shell.json -----------------
+CFG="$XDG_CONFIG_HOME/omarchy/shell.json"
+echo '{"bar":{"layout":{"right":["omarchy.clock",{"id":"albertini.omarchy-tweaks"}]}}}' >"$CFG"
+ok "ativo: na barra (sem depender do shell no ar)" "[[ \$(PATH=/usr/bin:/bin:$T/stub \"$CLI\" estado --json | jq .ativo) == true ]]"
+echo '{"bar":{"layout":{"right":["omarchy.clock"]}}}' >"$CFG"
+ok "inativo: fora da barra" "[[ \$(\"$CLI\" estado --json | jq .ativo) == false ]]"
+echo '{"bar":{"layout":{"right":["albertini.omarchy-tweaks"]}},"disabledPlugins":["albertini.omarchy-tweaks"]}' >"$CFG"
+ok "inativo: desabilitado" "[[ \$(\"$CLI\" estado --json | jq .ativo) == false ]]"
+echo '{"bar":{"layout":{"right":["albertini.omarchy-tweaks"]}}}' >"$CFG"
+
 # --- encaixe ---------------------------------------------------------------
 "$CLI" encaixar 0xabc 0 0 0.5 1; ok "encaixar: sai com sucesso" "[[ $? == 0 ]]"
 # HDMI 2560x1440 @1.25 → 2048x1152; área: x=1930 y=10 w=2028 h=1132; metade esquerda

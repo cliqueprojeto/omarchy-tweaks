@@ -50,23 +50,31 @@ if (( ${#opcionais[@]} )); then
   printf 'Aviso: sem %s. O resto funciona.\n' "$(IFS=,; echo "${opcionais[*]}")"
 fi
 
-# 1) Plugin: uma cópia limpa (sem links) em ~/.config/omarchy/plugins.
-if [[ -d $DEST && $(readlink -f "$DEST") != "$SRC" ]]; then
-  msg "Atualizando a versão instalada…"
-  omarchy plugin remove "$ID" --yes >/dev/null 2>&1 || rm -rf "$DEST"
-fi
+# 1) Plugin: uma cópia limpa (sem links) em ~/.config/omarchy/plugins. Ao
+#    atualizar, a cópia nova toma o lugar da antiga de uma vez, sem remover o
+#    plugin do Omarchy: ele continua habilitado e no mesmo lugar da barra.
 if [[ $(readlink -f "$DEST" 2>/dev/null) != "$SRC" ]]; then
-  mkdir -p "$DEST"
-  (cd "$SRC" && tar --exclude=.git -cf - .) | (cd "$DEST" && tar -xf -)
+  [[ -d $DEST ]] && msg "Atualizando a versão instalada…"
+  novo="$DEST.novo.$$" antigo="$DEST.antigo.$$"
+  mkdir -p "$novo"
+  (cd "$SRC" && tar --exclude=.git -cf - .) | (cd "$novo" && tar -xf -)
+  find "$novo" -type l -delete
+  if [[ -e $DEST ]]; then mv "$DEST" "$antigo"; fi
+  mv "$novo" "$DEST"
+  rm -rf "$antigo"
 fi
-find "$DEST" -type l -delete
 
 # 2) Partes de sistema (Hyprland, Files, atalhos, unidades) e o estado.
 msg "Instalando as partes de sistema…"
 "$DEST/bin/gcp-explorador" instalar
 
-# 3) Habilita e põe o ícone à direita da barra.
-omarchy plugin enable "$ID" >/dev/null 2>&1 || true
+# 3) Habilita e põe o ícone à direita da barra. Numa instalação nova o shell
+#    só conhece o plugin depois de procurar de novo, o que leva um instante.
+omarchy-shell shell rescanPlugins >/dev/null 2>&1 || true
+for _ in $(seq 20); do
+  omarchy plugin enable "$ID" >/dev/null 2>&1 && break
+  sleep 0.5
+done
 omarchy bar put "$ID" --section right >/dev/null 2>&1 || true
 fim=$(jq '(.bar.layout.right // []) | length' "$CONFIG_HOME/omarchy/shell.json" 2>/dev/null || echo 0)
 (( fim > 0 )) && omarchy bar move "$ID" --section right --index $((fim - 1)) >/dev/null 2>&1 || true
@@ -74,6 +82,8 @@ fim=$(jq '(.bar.layout.right // []) | length' "$CONFIG_HOME/omarchy/shell.json" 
 
 # 4) Recarrega o shell para carregar a versão nova de uma vez só.
 [[ -n ${OMARCHY_TWEAKS_SEM_REINICIO:-} ]] || omarchy restart shell >/dev/null 2>&1 || true
+estado=$("$DEST/bin/gcp-explorador" sincronizar 2>/dev/null || true)
+[[ -n $estado ]] && echo "$estado"
 
 msg "Pronto!"
 cat <<'TXT'

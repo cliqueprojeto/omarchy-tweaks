@@ -97,6 +97,18 @@ prefs() { [[ -s $PREFS ]] && jq -e 'type == "object"' "$PREFS" >/dev/null 2>&1 &
 
 plugin_ativo() {
   [[ -f $PLUGIN_DIR/manifest.json ]] || { echo false; return; }
+  # A mesma regra do Omarchy (PluginRegistry.isEnabled), lida do shell.json:
+  # um plugin de terceiros está ligado quando está na barra (ou em "plugins")
+  # e não em "disabledPlugins". Não depende do shell estar no ar nem de ele
+  # já ter visto a cópia nova (durante uma atualização ou um reinício).
+  local cfg="$CONFIG_HOME/omarchy/shell.json" r
+  if [[ -s $cfg ]] && r=$(jq -r --arg id "$ID" '
+      if ((.disabledPlugins // []) | index($id)) then false
+      else ([(.bar.layout // {}), (.plugins // [])] | [.. | strings] | any(. == $id)) end' "$cfg" 2>/dev/null) &&
+      [[ $r == true || $r == false ]]; then
+    echo "$r"
+    return
+  fi
   local lista
   if lista=$(timeout 3 omarchy-shell shell listPlugins 2>/dev/null) && jq -e 'type == "array"' <<<"$lista" >/dev/null 2>&1; then
     jq -r --arg id "$ID" '([.[] | select(.id == $id) | .enabled][0]) // false' <<<"$lista"

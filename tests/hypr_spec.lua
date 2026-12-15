@@ -326,7 +326,7 @@ do
   W.hl.plugin.hyprbars.add_button({ icon = "◫", shape = "tile", action = "omarchy-hyprland-window-tile %WINDOW%" })
   local tile = W.buttons[2]
   check("close button untouched", W.buttons[1].shape == "close")
-  check("tile button replaced by layouts", tile and tile.shape == "layouts" and tile.action == "gcp-explorador encaixe-menu %WINDOW%",
+  check("tile button opens layouts, keeping the native vector icon", tile and tile.shape == "tile" and tile.action == "gcp-explorador encaixe-menu %WINDOW%",
     tile and (tile.shape .. " " .. tile.action))
 end
 
@@ -343,6 +343,28 @@ do
   local W = new_world({})
   check("no flags: no mouse binds", #W.binds == 0)
   check("no flags: default Alt+Tab", W.o.rebinds["ALT + TAB"] ~= nil)
+end
+
+-- 5b) Janela maximizada: Alt+Tab e clique a trazem à frente das flutuantes.
+do
+  local W = new_world({ ["alt-tab"] = true, ["foco-clique"] = true })
+  local chrome = W.add("chrome", 1, { 0, 30 }, { 1920, 1050 }, { fullscreen = 1 })
+  local term = W.add("term", 1, { 300, 200 }, { 600, 400 })
+  local dialog = W.add("dlg", 1, { 700, 300 }, { 300, 200 }, { pid = chrome.pid, tags = { "gcp-dialog" } })
+  W.set_active(chrome); W.set_active(term) -- o terminal subiu por cima do Chrome
+  W.dispatched = {}
+  W.keys.Alt_L = true
+  W.o.rebinds["ALT + TAB"]()
+  check("Alt+Tab to maximized window focuses it", W.active == chrome, W.active and W.active.address)
+  check("floating window over it goes down", W.count("window.alter_zorder", function(a) return a.window == term and a.mode == "bottom" end) >= 1)
+  check("maximized app's own dialog stays above", W.count("window.alter_zorder", function(a) return a.window == dialog and a.mode == "bottom" end) == 0)
+  W.keys.Alt_L = false
+  W.run_timers(200)
+  W.dispatched = {}
+  W.keys.Alt_L = true
+  W.o.rebinds["ALT + TAB"]()
+  check("Alt+Tab back to the floating window raises it", W.active == term
+    and W.count("window.alter_zorder", function(a) return a.window == term and a.mode == "top" end) >= 1)
 end
 
 print(string.format("%d testes, %d falhas", passed + failures, failures))
