@@ -122,6 +122,8 @@
   "feature.nomes-pastas.desc": "Com o Files em português, as pastas padrão (Music, Pictures, Projects, Videos...) aparecem com o nome traduzido na barra lateral, no caminho, na lista e nas abas. Só a exibição muda: no disco as pastas mantêm o nome e o ícone do sistema.",
   "feature.seletor-completo.title": "Files completo ao salvar e abrir",
   "feature.seletor-completo.desc": "As janelas de salvar e abrir de todos os aplicativos mostram o Files como ele é: etiquetas de cor, filtros por cor na barra lateral, ícones das pastas e os menus de cor, ícone e permissões. Desligado, o seletor fica simples.",
+  "feature.drive-sincronizacao.title": "GCP-Drive no Files",
+  "feature.drive-sincronizacao.desc": "Nas pastas do GCP-Drive, cada arquivo e pasta mostra o estado de sincronização com os ícones do próprio aplicativo: só na nuvem, neste computador, mantido off-line ou sincronizando. Excluir ali funciona e manda os itens para a lixeira do Google Drive, onde podem ser restaurados por 30 dias.",
   "action.updates": "Verificar atualizações",
   "action.updates.tip": "Procura agora uma versão nova do Omarchy Tweaks",
   "update.checkFailed": "Não foi possível falar com o GitHub. Tente mais tarde."

@@ -17,11 +17,20 @@
 #include <QStandardPaths>
 #include <QStorageInfo>
 #include <unistd.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <sys/time.h>
+#include <thread>
+#include <QCoreApplication>
+#include <QElapsedTimer>
+#include <QPointer>
+#include <QTimer>
 #include <QVariantList>
 #include <QFile>
 #include <QFileInfo>
 #include <QFileSystemWatcher>
 #include <QGuiApplication>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QObject>
@@ -38,6 +47,9 @@ class GcpFolioRecursos : public QObject
     // Muda a cada alteração de ícones de pasta: as ligações QML leem
     // (Recursos.iconesRev, Recursos.icone(caminho)) para se refazer.
     Q_PROPERTY(int iconesRev READ iconesRev NOTIFY iconesChanged)
+    // Muda quando chega o estado de sincronização do GCP-Drive de alguma pasta:
+    // (Recursos.driveRev, Recursos.estadoDrive(caminho)).
+    Q_PROPERTY(int driveRev READ driveRev NOTIFY driveChanged)
 
 public:
     explicit GcpFolioRecursos(QObject *parent = nullptr) : QObject(parent)
@@ -46,9 +58,111 @@ public:
             watcher.addPath(directory);
         connect(&watcher, &QFileSystemWatcher::directoryChanged, this, &GcpFolioRecursos::refresh);
         refresh();
+        // Pastas do Drive vistas há pouco: o estado é pedido de novo a cada 3 s.
+        driveTimer.setInterval(3000);
+        connect(&driveTimer, &QTimer::timeout, this, [this] {
+            bool any = false;
+            for (auto it = drive.begin(); it != drive.end();) {
+                if (it->seen.isValid() && it->seen.elapsed() > 15000) {
+                    it = drive.erase(it);
+                    continue;
+                }
+                any = true;
+                if (!it->pending)
+                    pedirDrive(it.key());
+                ++it;
+            }
+            if (!any)
+                driveTimer.stop();
+        });
+        clock.start();
     }
 
     QVariantMap estado() const { return flags; }
+    int driveRev() const { return driveRevision; }
+
+    // O sistema de arquivos de um caminho, pela montagem mais longa que o
+    // contém em /proc/self/mountinfo (mais confiável que statfs em FUSE).
+    static QString tipoMontagem(const QString &path)
+    {
+        QFileInfo info(path);
+        QString real = info.exists() ? info.canonicalFilePath() : QFileInfo(info.absolutePath()).canonicalFilePath();
+        if (real.isEmpty())
+            real = QDir::cleanPath(info.absoluteFilePath());
+        QFile file(QStringLiteral("/proc/self/mountinfo"));
+        if (!file.open(QIODevice::ReadOnly))
+            return {};
+        QString best, type;
+        const auto lines = file.readAll().split('\n');
+        for (const QByteArray &line : lines) {
+            const QList<QByteArray> fields = line.split(' ');
+            const int dash = fields.indexOf("-");
+            if (fields.size() < 5 || dash < 0 || dash + 1 >= fields.size())
+                continue;
+            QByteArray raw = fields[4], point;
+            for (int i = 0; i < raw.size(); ++i) {
+                if (raw[i] == '\\' && i + 3 < raw.size()) {
+                    point.append(char(raw.mid(i + 1, 3).toInt(nullptr, 8)));
+                    i += 3;
+                } else {
+                    point.append(raw[i]);
+                }
+            }
+            const QString mount = QString::fromUtf8(point);
+            const bool inside = mount == "/" || real == mount || real.startsWith(mount + "/");
+            if (inside && mount.size() >= best.size()) {
+                best = mount;
+                type = QString::fromUtf8(fields[dash + 1]);
+            }
+        }
+        return type;
+    }
+
+    // Está numa unidade do GCP-Drive (FUSE fuse.opengdrive)?
+    Q_INVOKABLE bool noDrive(const QVariantList &paths) const
+    {
+        for (const QVariant &value : paths)
+            if (value.toString().startsWith('/') && tipoMontagem(value.toString()) == QLatin1String("fuse.opengdrive"))
+                return true;
+        return false;
+    }
+
+    // Estado de sincronização de um item do GCP-Drive: "cloud", "local",
+    // "offline", "sync" ou "" (fora do Drive / ainda sem resposta).
+    Q_INVOKABLE QString estadoDrive(const QString &path)
+    {
+        if (!ativo(QStringLiteral("drive-sincronizacao")) || !path.startsWith('/'))
+            return {};
+        const QString folder = QFileInfo(path).absolutePath();
+        auto it = drive.find(folder);
+        if (it == drive.end()) {
+            auto known = driveMounts.constFind(folder);
+            const bool isDrive = known != driveMounts.constEnd() ? *known
+                                 : (driveMounts.insert(folder, tipoMontagem(folder) == QLatin1String("fuse.opengdrive")).value());
+            if (!isDrive)
+                return {};
+            it = drive.insert(folder, {});
+            pedirDrive(folder);
+            if (!driveTimer.isActive())
+                driveTimer.start();
+        }
+        it->seen.start();
+        return it->states.value(QFileInfo(path).fileName());
+    }
+
+    // O emblema instalado pelo GCP-Drive para um estado (SVG), ou "".
+    Q_INVOKABLE QString emblemaDrive(const QString &state) const
+    {
+        if (state.isEmpty())
+            return {};
+        const QString name = "/icons/hicolor/scalable/apps/gcp-drive-emblem-" + state + ".svg";
+        QStringList dirs = QStandardPaths::standardLocations(QStandardPaths::GenericDataLocation);
+        dirs << QStringLiteral("/usr/share") << QStringLiteral("/usr/local/share");
+        for (const QString &dir : dirs)
+            if (QFileInfo::exists(dir + name))
+                return QUrl::fromLocalFile(dir + name).toString();
+        return {};
+    }
 
     Q_INVOKABLE bool ativo(const QString &key) const
     {
@@ -226,9 +340,13 @@ public:
                 continue;
             const QFileInfo info(path);
             QStorageInfo storage(info.isSymLink() ? info.absolutePath() : path);
+            QString type = tipoMontagem(info.isSymLink() ? info.absolutePath() : path);
+            if (type.isEmpty() && storage.isValid())
+                type = QString::fromLatin1(storage.fileSystemType());
+            if (type.startsWith("fuse.") && type != "fuse.gocryptfs")
+                return true;
             if (!storage.isValid())
                 continue;
-            const QString type = QString::fromLatin1(storage.fileSystemType());
             if (type.startsWith("fuse.") && type != "fuse.gocryptfs")
                 return true;
             static const QStringList remote = {"nfs", "nfs4", "cifs", "smb3", "sshfs", "9p", "davfs"};
@@ -259,8 +377,86 @@ public:
 signals:
     void changed();
     void iconesChanged();
+    void driveChanged();
 
 private:
+    struct DriveFolder {
+        QHash<QString, QString> states;
+        QElapsedTimer seen;
+        bool pending = false;
+    };
+
+    static QString driveSocket()
+    {
+        const QString custom = qEnvironmentVariable("GCP_DRIVE_SOCKET");
+        if (QDir::isAbsolutePath(custom))
+            return custom;
+        const QString runtime = qEnvironmentVariable("XDG_RUNTIME_DIR");
+        if (QDir::isAbsolutePath(runtime) && QFileInfo::exists(runtime + "/gcp-drive.sock"))
+            return runtime + "/gcp-drive.sock";
+        const QString data = qEnvironmentVariable("XDG_DATA_HOME");
+        return (QDir::isAbsolutePath(data) ? data : QDir::homePath() + "/.local/share") + "/opengdrive/control.sock";
+    }
+
+    // Pergunta ao GCP-Drive, fora da linha da interface, o estado dos itens
+    // de uma pasta: {"Args":["states",pasta]} → {"Out":"{nome: estado}"}.
+    void pedirDrive(const QString &folder)
+    {
+        auto it = drive.find(folder);
+        if (it == drive.end())
+            return;
+        it->pending = true;
+        const QByteArray socketPath = QFile::encodeName(driveSocket());
+        const QByteArray request = QJsonDocument(QJsonObject{{QStringLiteral("Args"), QJsonArray{QStringLiteral("states"), folder}}})
+                                       .toJson(QJsonDocument::Compact) + '\n';
+        QPointer<GcpFolioRecursos> self(this);
+        std::thread([self, folder, socketPath, request] {
+            QByteArray reply;
+            const int fd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+            sockaddr_un addr{};
+            addr.sun_family = AF_UNIX;
+            if (fd >= 0 && socketPath.size() < int(sizeof(addr.sun_path))) {
+                memcpy(addr.sun_path, socketPath.constData(), socketPath.size());
+                timeval tv{1, 0};
+                setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+                setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
+                if (::connect(fd, reinterpret_cast<sockaddr *>(&addr), sizeof addr) == 0
+                    && ::send(fd, request.constData(), request.size(), MSG_NOSIGNAL) == request.size()) {
+                    char buffer[8192];
+                    ssize_t n;
+                    while (reply.size() < (4 << 20) && !reply.contains('\n') && (n = ::recv(fd, buffer, sizeof buffer, 0)) > 0)
+                        reply.append(buffer, n);
+                }
+            }
+            if (fd >= 0)
+                ::close(fd);
+            QMetaObject::invokeMethod(qApp, [self, folder, reply] {
+                if (self)
+                    self->receberDrive(folder, reply);
+            }, Qt::QueuedConnection);
+        }).detach();
+    }
+
+    void receberDrive(const QString &folder, const QByteArray &reply)
+    {
+        auto it = drive.find(folder);
+        if (it == drive.end())
+            return;
+        it->pending = false;
+        QHash<QString, QString> next;
+        const QJsonObject answer = QJsonDocument::fromJson(reply.trimmed()).object();
+        const QJsonObject states = QJsonDocument::fromJson(answer.value(QStringLiteral("Out")).toString().toUtf8()).object();
+        static const QStringList known = {"cloud", "local", "offline", "sync"};
+        for (auto s = states.begin(); s != states.end(); ++s)
+            if (known.contains(s.value().toString()))
+                next.insert(s.key(), s.value().toString());
+        if (next != it->states) {
+            it->states = next;
+            ++driveRevision;
+            emit driveChanged();
+        }
+    }
+
     static QString stateDirectory()
     {
         const QString state = qEnvironmentVariable("XDG_STATE_HOME");
@@ -319,6 +515,11 @@ private:
     mutable qint64 actionIconsStamp = -2;
     mutable QHash<QString, QString> actionGroups;
     mutable qint64 actionGroupsStamp = -2;
+    QHash<QString, DriveFolder> drive;
+    QHash<QString, bool> driveMounts;
+    QTimer driveTimer;
+    QElapsedTimer clock;
+    int driveRevision = 0;
     QFileSystemWatcher watcher;
     QVariantMap flags;
     bool hide = false;

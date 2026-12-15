@@ -148,6 +148,14 @@
       "item": 21
     },
     {
+      "id": "drive-sincronizacao",
+      "secao": "explorador",
+      "icone": "󰅟",
+      "alvo": "folio",
+      "padrao": true,
+      "item": 23
+    },
+    {
       "id": "foco-clique",
       "secao": "janelas",
       "icone": "󰳽",

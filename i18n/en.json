@@ -122,6 +122,8 @@
   "feature.nomes-pastas.desc": "With Files in Portuguese, the standard folders (Music, Pictures, Projects, Videos...) show their translated names in the sidebar, path bar, list and tabs. Only the display changes: the folders keep their names and icons on disk.",
   "feature.seletor-completo.title": "Full Files when saving and opening",
   "feature.seletor-completo.desc": "The save and open windows of every app show Files as it is: color labels, filters by color in the sidebar, folder icons and the color, icon and permissions menus. Turn it off for a plain chooser.",
+  "feature.drive-sincronizacao.title": "GCP-Drive in Files",
+  "feature.drive-sincronizacao.desc": "In the GCP-Drive folders, each file and folder shows its sync state with the app's own icons: only in the cloud, on this computer, kept offline or syncing. Deleting there works and sends items to Google Drive's trash, where they can be restored for 30 days.",
   "action.updates": "Check for updates",
   "action.updates.tip": "Look for a new version of Omarchy Tweaks now",
   "update.checkFailed": "Couldn't reach GitHub. Try again later."
