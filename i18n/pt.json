@@ -13,7 +13,7 @@
   "feature.abas.title": "Abrir pasta em nova aba",
   "feature.abas.desc": "Clique direito numa pasta › Abrir em nova aba. Arraste a aba para mudar a ordem ou para baixo para abrir em janela separada. Ctrl+T abre, Ctrl+Tab alterna, Ctrl+Shift+W fecha.",
   "feature.etiquetas.title": "Cores de pastas",
-  "feature.etiquetas.desc": "Clique direito › Cor da pasta: cores prontas ou personalizadas. As bolinhas da barra lateral filtram por cor.",
+  "feature.etiquetas.desc": "Clique direito › Cor da pasta: cores prontas ou personalizadas. As bolinhas em Filtros, na barra lateral, listam tudo com essa cor; clique direito numa bolinha para lhe mudar o nome (ex.: Roxo → Urgente) ou a posição, passe o rato para ver o nome e retire a cor de um item diretamente na lista.",
   "feature.ultimo-destino.title": "Lembrar a última pasta ao salvar",
   "feature.ultimo-destino.desc": "Salvar abre na pasta em que você salvou da última vez, em navegadores e programas locais.",
   "feature.nome-por-clique.title": "Nome do arquivo com um clique",

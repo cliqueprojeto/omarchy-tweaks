@@ -256,6 +256,7 @@ def patch_main(t):
             anchors.left: parent.left
             anchors.leftMargin: sidebar.width + 1
             onDismissed: win.gcpCloseTags()
+            onFailed: sidebar.target.showMessage("Não foi possível remover a cor.")
             onRevealed: (path) => {
                 win.gcpCloseTags()
                 win.activePane.paneBackend.showItem(path)
@@ -340,7 +341,7 @@ PASTAS_PADRAO = {
 
 # Textos dos ajustes: português no Files em português, inglês nos demais
 # idiomas. Cada literal conhecido vira GcpTr.t("…") nos QML gerados.
-TRADUCOES = {'Aba ': 'Tab ', 'Abrir em nova aba': 'Open in New Tab', 'Ações': 'Actions', 'Algumas permissões não puderam ser alteradas.': "Some permissions couldn't be changed.", 'Aplicar': 'Apply', 'Buscar ícone (ex.: music, work, star, code)': 'Search icons (e.g. music, work, star, code)', 'Categorias': 'Categories', 'Clássicos': 'Classic', 'Clique direito num título para mover a coluna': 'Right-click a header to move the column', 'Clique num ícone; dois cliques aplicam.': 'Click an icon; double-click applies it.', 'Colunas': 'Columns', 'Copiar nome': 'Copy Name', 'Copiar nome (sem extensão)': 'Copy Name (without extension)', 'Cor': 'Color', 'Cor da pasta': 'Folder Color', 'Cores': 'Colors', 'Criação': 'Created', 'Criar': 'Create', 'Criar e aplicar': 'Create and Apply', 'Dispositivos': 'Devices', 'Dono': 'Owner', 'Dono: ': 'Owner: ', '  ·  Grupo: ': '  ·  Group: ', 'Emblemas': 'Emblems', 'Emoções': 'Emotes', 'Escrever': 'Write', 'Estado': 'Status', 'Este local (drive montado ou rede) não tem lixeira. ': 'This location (mounted drive or network) has no trash. ', 'No GCP-Drive, os itens excluídos vão para a lixeira do Google Drive, onde podem ser restaurados por 30 dias. ': "In GCP-Drive, deleted items go to Google Drive's trash, where they can be restored for 30 days. ", 'Ex.: Clientes, Urgente, Arquivo morto': 'e.g. Clients, Urgent, Archive', 'Excluir…': 'Delete…', 'Excluir cor personalizada': 'Delete Custom Color', 'Excluir permanentemente…': 'Delete Permanently…', 'Executar': 'Execute', 'Executável': 'Executable', 'Fechar': 'Close', 'Fechar aba': 'Close Tab', 'Fechar filtro (Esc)': 'Close filter (Esc)', 'Filtrar pela cor ': 'Filter by color ', 'Grupo': 'Group', 'Ícone da pasta': 'Folder Icon', 'Ícone da pasta…': 'Folder Icon…', 'Ícone das pastas…': 'Folder Icons…', 'Ícone de ': 'Icon for ', 'Ícone padrão': 'Default Icon', 'Interface': 'Interface', 'Largura padrão': 'Default Width', 'Leitura para todos': 'Readable by All', 'Ler': 'Read', 'Locais': 'Places', 'Miniapps': 'Applets', 'Modificação': 'Modified', 'Mostrar extensões dos arquivos': 'Show File Extensions', 'Mostrar na pasta': 'Show in Folder', 'Mover para a direita': 'Move Right', 'Mover para a esquerda': 'Move Left', 'Não foi possível abrir a nova janela.': "Couldn't open the new window.", 'Não foi possível alterar as permissões.': "Couldn't change the permissions.", 'Não foi possível atualizar a etiqueta de cor após renomear.': "Couldn't update the color label after renaming.", 'Não foi possível criar a cor.': "Couldn't create the color.", 'Não foi possível gravar a cor.': "Couldn't save the color.", 'Não foi possível gravar o ícone.': "Couldn't save the icon.", 'Nenhuma cor personalizada': 'No custom colors', 'Nenhum arquivo ou pasta com esta cor.': 'No files or folders with this color.', 'Nenhum ícone encontrado.': 'No icons found.', 'Nome': 'Name', 'Nova aba': 'New Tab', 'Nova aba (Ctrl+T)': 'New Tab (Ctrl+T)', 'Nova cor personalizada': 'New Custom Color', 'Nova cor personalizada…': 'New Custom Color…', 'Ocultar coluna': 'Hide Column', 'Ocultar extensões dos arquivos': 'Hide File Extensions', 'Os itens têm permissões diferentes; o valor do primeiro é mostrado.': "The items have different permissions; the first one's are shown.", 'Outros': 'Others', 'Outros usuários': 'Other users', 'Pasta': 'Folder', 'Permissões': 'Permissions', 'Permissões…': 'Permissions…', 'Permissões de ': 'Permissions of ', 'Permissões de “': 'Permissions of “', 'Preferências': 'Preferences', 'Privado': 'Private', 'Rápido:': 'Quick:', 'Remover': 'Remove', 'Remover cor': 'Remove Color', 'Solte para abrir em nova janela': 'Drop to open in a new window', 'Somente leitura: apenas o dono pode mudar as permissões (links simbólicos ficam de fora).': 'Read only: only the owner can change permissions (symbolic links are left out).', 'Sugeridos': 'Suggested', 'Tamanho': 'Size', 'Tipo': 'Kind', 'Tipos': 'Types', 'Usar ordenação da pasta': 'Use Folder Sort Order', ' itens selecionados': ' items selected', '1 item selecionado': '1 item selected', ' itens': ' items'}
+TRADUCOES = {'Não foi possível remover a cor.': "Couldn't remove the color.", 'Filtros': 'Filters', 'Renomear…': 'Rename…', 'Restaurar nome': 'Restore Name', 'Renomear cor': 'Rename Color', 'Salvar': 'Save', 'Vazio volta ao nome padrão': 'Empty restores the default name', 'Aba ': 'Tab ', 'Abrir em nova aba': 'Open in New Tab', 'Ações': 'Actions', 'Algumas permissões não puderam ser alteradas.': "Some permissions couldn't be changed.", 'Aplicar': 'Apply', 'Buscar ícone (ex.: music, work, star, code)': 'Search icons (e.g. music, work, star, code)', 'Categorias': 'Categories', 'Clássicos': 'Classic', 'Clique direito num título para mover a coluna': 'Right-click a header to move the column', 'Clique num ícone; dois cliques aplicam.': 'Click an icon; double-click applies it.', 'Colunas': 'Columns', 'Copiar nome': 'Copy Name', 'Copiar nome (sem extensão)': 'Copy Name (without extension)', 'Cor': 'Color', 'Cor da pasta': 'Folder Color', 'Cores': 'Colors', 'Criação': 'Created', 'Criar': 'Create', 'Criar e aplicar': 'Create and Apply', 'Dispositivos': 'Devices', 'Dono': 'Owner', 'Dono: ': 'Owner: ', '  ·  Grupo: ': '  ·  Group: ', 'Emblemas': 'Emblems', 'Emoções': 'Emotes', 'Escrever': 'Write', 'Estado': 'Status', 'Este local (drive montado ou rede) não tem lixeira. ': 'This location (mounted drive or network) has no trash. ', 'No GCP-Drive, os itens excluídos vão para a lixeira do Google Drive, onde podem ser restaurados por 30 dias. ': "In GCP-Drive, deleted items go to Google Drive's trash, where they can be restored for 30 days. ", 'Ex.: Clientes, Urgente, Arquivo morto': 'e.g. Clients, Urgent, Archive', 'Excluir…': 'Delete…', 'Excluir cor personalizada': 'Delete Custom Color', 'Excluir permanentemente…': 'Delete Permanently…', 'Executar': 'Execute', 'Executável': 'Executable', 'Fechar': 'Close', 'Fechar aba': 'Close Tab', 'Fechar filtro (Esc)': 'Close filter (Esc)', 'Filtrar pela cor ': 'Filter by color ', 'Grupo': 'Group', 'Ícone da pasta': 'Folder Icon', 'Ícone da pasta…': 'Folder Icon…', 'Ícone das pastas…': 'Folder Icons…', 'Ícone de ': 'Icon for ', 'Ícone padrão': 'Default Icon', 'Interface': 'Interface', 'Largura padrão': 'Default Width', 'Leitura para todos': 'Readable by All', 'Ler': 'Read', 'Locais': 'Places', 'Miniapps': 'Applets', 'Modificação': 'Modified', 'Mostrar extensões dos arquivos': 'Show File Extensions', 'Mostrar na pasta': 'Show in Folder', 'Mover para a direita': 'Move Right', 'Mover para a esquerda': 'Move Left', 'Não foi possível abrir a nova janela.': "Couldn't open the new window.", 'Não foi possível alterar as permissões.': "Couldn't change the permissions.", 'Não foi possível atualizar a etiqueta de cor após renomear.': "Couldn't update the color label after renaming.", 'Não foi possível criar a cor.': "Couldn't create the color.", 'Não foi possível gravar a cor.': "Couldn't save the color.", 'Não foi possível gravar o ícone.': "Couldn't save the icon.", 'Nenhuma cor personalizada': 'No custom colors', 'Nenhum arquivo ou pasta com esta cor.': 'No files or folders with this color.', 'Nenhum ícone encontrado.': 'No icons found.', 'Nome': 'Name', 'Nova aba': 'New Tab', 'Nova aba (Ctrl+T)': 'New Tab (Ctrl+T)', 'Nova cor personalizada': 'New Custom Color', 'Nova cor personalizada…': 'New Custom Color…', 'Ocultar coluna': 'Hide Column', 'Ocultar extensões dos arquivos': 'Hide File Extensions', 'Os itens têm permissões diferentes; o valor do primeiro é mostrado.': "The items have different permissions; the first one's are shown.", 'Outros': 'Others', 'Outros usuários': 'Other users', 'Pasta': 'Folder', 'Permissões': 'Permissions', 'Permissões…': 'Permissions…', 'Permissões de ': 'Permissions of ', 'Permissões de “': 'Permissions of “', 'Preferências': 'Preferences', 'Privado': 'Private', 'Rápido:': 'Quick:', 'Remover': 'Remove', 'Remover cor': 'Remove Color', 'Solte para abrir em nova janela': 'Drop to open in a new window', 'Somente leitura: apenas o dono pode mudar as permissões (links simbólicos ficam de fora).': 'Read only: only the owner can change permissions (symbolic links are left out).', 'Sugeridos': 'Suggested', 'Tamanho': 'Size', 'Tipo': 'Kind', 'Tipos': 'Types', 'Usar ordenação da pasta': 'Use Folder Sort Order', ' itens selecionados': ' items selected', '1 item selecionado': '1 item selected', ' itens': ' items'}
 
 
 def traduzir(texto):
@@ -476,7 +477,7 @@ def patch_sidebar(t):
                "                Layout.topMargin: sidebar.tagRows.length ? 16 : 0\n                text: qsTr(\"Home\")", n)
     return trocar(t, "            // The section's label is home itself:", '''            SectionLabel {
                 Layout.topMargin: 0
-                text: "Cores"
+                text: "Filtros"
                 visible: sidebar.tagRows.length > 0
             }
             GridLayout {
@@ -520,10 +521,46 @@ def patch_sidebar(t):
                                 color: tagButton.modelData.color
                             }
                         }
+                        TapHandler {
+                            acceptedButtons: Qt.RightButton
+                            onTapped: {
+                                gcpTagMenu.tag = tagButton.modelData
+                                gcpTagMenu.index = tagButton.index
+                                gcpTagMenu.popup()
+                            }
+                        }
                         FolioToolTip {
                             visible: tagButton.hovered || tagButton.keyed
-                            text: tagButton.text
+                            delay: 250
+                            text: tagButton.text + (tagButton.text !== tagButton.modelData.standardName
+                                                    ? " (" + tagButton.modelData.standardName + ")" : "")
                         }
+                    }
+                }
+                // Omarchy Tweaks: renomear e ordenar os filtros de cor.
+                FolioMenu {
+                    id: gcpTagMenu
+                    property var tag: null
+                    property int index: -1
+                    FolioMenuItem {
+                        text: "Renomear…"
+                        shown: !!sidebar.pane
+                        onTriggered: sidebar.pane.gcpEditColor(gcpTagMenu.tag)
+                    }
+                    FolioMenuItem {
+                        text: "Restaurar nome"
+                        shown: !!gcpTagMenu.tag && !gcpTagMenu.tag.custom && gcpTagMenu.tag.name !== gcpTagMenu.tag.standardName
+                        onTriggered: Tags.editColor(gcpTagMenu.tag.id, "", "")
+                    }
+                    FolioMenuItem {
+                        text: "Mover para a esquerda"
+                        shown: gcpTagMenu.index > 0
+                        onTriggered: Tags.moveColor(gcpTagMenu.tag.id, -1)
+                    }
+                    FolioMenuItem {
+                        text: "Mover para a direita"
+                        shown: gcpTagMenu.index >= 0 && gcpTagMenu.index < sidebar.tagRows.length - 1
+                        onTriggered: Tags.moveColor(gcpTagMenu.tag.id, 1)
                     }
                 }
             }
@@ -1000,6 +1037,7 @@ def patch_pane_controls(t, n):
                     + (paths.length === 1 ? qsTr("%1 will be deleted permanently. This can't be undone.").arg(name)
                                           : qsTr("%Ln items will be deleted permanently. This can't be undone.", "", paths.length)),""", n)
     t = trocar(t, "    property bool closable: false", TABS_PANE + "    property bool closable: false", n)
+    t = trocar(t, "    property bool closable: false\n", "    property bool closable: false\n    function gcpEditColor(tag) { gcpColors.edit(tag) }\n", n)
     t = trocar(t, "    readonly property bool asking: (!!dialogLoader.item && dialogLoader.item.visible)",
                "    readonly property bool asking: (!!dialogLoader.item && dialogLoader.item.visible) || gcpColors.visible || gcpPerms.visible || gcpIcons.visible", n)
     t = trocar(t, "            if (pane.active && pane.host && pane.host.gcpTag)",

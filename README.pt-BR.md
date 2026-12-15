@@ -30,7 +30,7 @@ para ligar ou desligar, com as cores do tema aplicado.
 |---|---|
 | Divisórias arrastáveis | Barra lateral, painéis divididos e colunas do Files. A largura vale para todas as janelas. |
 | Abas de pastas | Clique direito › *Abrir em nova aba*. Para mudar a ordem, arraste a aba para o lado. Para abri-la em janela separada, arraste-a para baixo, como num navegador. **Ctrl+T** abre, **Ctrl+Tab** alterna, **Ctrl+Shift+W** fecha. |
-| Cores de pastas | Cores prontas e personalizadas, com filtro por cor na barra lateral. |
+| Cores de pastas | Cores prontas e personalizadas. Em **Filtros**, na barra lateral, cada bolinha lista tudo com aquela cor: passe o mouse para ver o nome, clique direito para renomear (ex.: *Roxo → Urgente*) ou mudar de lugar, e tire a cor de um item direto na lista. Também nas janelas de salvar e abrir. |
 | Ícones de pastas | Clique direito › *Ícone da pasta…*, também na barra lateral. Mostra os ícones simbólicos do sistema (Adwaita, Breeze…), com busca e grupos, na cor do tema. Aparecem na lista, na grade, nas abas e na barra lateral. |
 | Lembrar a última pasta ao salvar | O seletor de arquivos abre onde você salvou da última vez. |
 | Nome do arquivo com um clique | Ao salvar, um clique num arquivo copia o nome para o campo. |

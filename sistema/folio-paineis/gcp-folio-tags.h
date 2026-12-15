@@ -1,6 +1,8 @@
 #pragma once
+#include <algorithm>
 
 #include <QDir>
+#include <QHash>
 #include <QFile>
 #include <QFileInfo>
 #include <QFileSystemWatcher>
@@ -32,12 +34,86 @@ public:
         refresh();
     }
 
+    // As cores na ordem e com os nomes que o usuário escolheu
+    // (folio-filtros.json: {"nomes": {id: nome}, "ordem": [id, ...]}).
     QVariantList palette() const
     {
         QVariantList result;
         for (const auto &tag : colors)
-            result.append(QVariantMap{{"id", tag.id}, {"name", QString::fromUtf8(tag.name)}, {"color", tag.color}, {"custom", false}});
-        return result + customColors();
+            result.append(QVariantMap{{"id", tag.id}, {"name", QString::fromUtf8(tag.name)}, {"color", tag.color},
+                                      {"custom", false}, {"standardName", QString::fromUtf8(tag.name)}});
+        for (const QVariant &value : customColors()) {
+            QVariantMap entry = value.toMap();
+            entry.insert("standardName", entry.value("name"));
+            result.append(entry);
+        }
+        const QJsonObject names = filters.value("nomes").toObject();
+        const QJsonArray order = filters.value("ordem").toArray();
+        QHash<QString, int> rank;
+        for (int i = 0; i < order.size(); ++i)
+            rank.insert(order.at(i).toString(), i);
+        for (int i = 0; i < result.size(); ++i) {
+            QVariantMap entry = result.at(i).toMap();
+            const QString id = entry.value("id").toString();
+            const QString name = names.value(id).toString().trimmed();
+            if (!name.isEmpty())
+                entry.insert("name", name.left(40));
+            entry.insert("rank", rank.value(id, order.size() + i));
+            result[i] = entry;
+        }
+        std::stable_sort(result.begin(), result.end(), [](const QVariant &a, const QVariant &b) {
+            return a.toMap().value("rank").toInt() < b.toMap().value("rank").toInt();
+        });
+        return result;
+    }
+
+    // Renomeia uma cor (a padrão ganha um nome próprio; vazio volta ao padrão)
+    // e, sendo personalizada, também pode mudar o tom.
+    Q_INVOKABLE bool editColor(const QString &id, const QString &name, const QString &newColor)
+    {
+        const QString label = name.trimmed().left(40);
+        if (colorFor(id)) {
+            return writeFilters([&](QJsonObject &prefs) {
+                QJsonObject names = prefs.value("nomes").toObject();
+                if (label.isEmpty() || label == QString::fromUtf8(colorFor(id)->name))
+                    names.remove(id);
+                else
+                    names.insert(id, label);
+                prefs.insert("nomes", names);
+            });
+        }
+        if (!id.startsWith(QLatin1String("c-")) || customColor(id).isEmpty() || label.isEmpty())
+            return false;
+        static const QRegularExpression hex(QStringLiteral("^#[0-9a-fA-F]{6}$"));
+        return writeCustom([&](QJsonArray &list) {
+            for (int i = 0; i < list.size(); ++i) {
+                QJsonObject entry = list.at(i).toObject();
+                if (entry.value("id").toString() != id)
+                    continue;
+                entry.insert("name", label);
+                if (hex.match(newColor).hasMatch())
+                    entry.insert("color", newColor.toLower());
+                list[i] = entry;
+            }
+        }) && writeFilters([&](QJsonObject &prefs) {
+            QJsonObject names = prefs.value("nomes").toObject();
+            names.remove(id);
+            prefs.insert("nomes", names);
+        });
+    }
+
+    // Move a cor uma posição (delta -1 ou +1) na ordem dos filtros.
+    Q_INVOKABLE bool moveColor(const QString &id, int delta)
+    {
+        QStringList ids;
+        for (const QVariant &value : palette())
+            ids << value.toMap().value("id").toString();
+        const int from = ids.indexOf(id);
+        const int to = from + (delta < 0 ? -1 : 1);
+        if (from < 0 || to < 0 || to >= ids.size())
+            return false;
+        ids.move(from, to);
+        return writeFilters([&](QJsonObject &prefs) { prefs.insert("ordem", QJsonArray::fromStringList(ids)); });
     }
 
     // Cores criadas pelo usuário (menu de contexto ou plugin Explorador e
@@ -284,13 +360,41 @@ private:
         return true;
     }
 
+    QJsonObject readFilters() const
+    {
+        QFile file(filtersFile);
+        if (!file.open(QIODevice::ReadOnly) || file.size() > 65536)
+            return {};
+        return QJsonDocument::fromJson(file.readAll()).object();
+    }
+
+    template <typename Edit>
+    bool writeFilters(Edit edit)
+    {
+        {
+            QLockFile lock(filtersFile + ".lock");
+            if (!lock.tryLock(100))
+                return false;
+            QJsonObject prefs = readFilters();
+            edit(prefs);
+            QSaveFile file(filtersFile);
+            const auto bytes = QJsonDocument(prefs).toJson(QJsonDocument::Compact);
+            if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit())
+                return false;
+        }
+        refresh();
+        return true;
+    }
+
     void refresh()
     {
         QJsonObject current;
         const QJsonArray colorsNow = readCustom();
-        if (read(current) && (records != current || custom != colorsNow)) {
+        const QJsonObject filtersNow = readFilters();
+        if (read(current) && (records != current || custom != colorsNow || filters != filtersNow)) {
             records = current;
             custom = colorsNow;
+            filters = filtersNow;
             ++generation;
             emit changed();
         }
@@ -305,7 +409,9 @@ private:
     const QString directory = stateDirectory();
     const QString filename = directory + "/folio-etiquetas.json";
     const QString colorsFile = directory + "/folio-cores.json";
+    const QString filtersFile = directory + "/folio-filtros.json";
     QJsonArray custom;
+    QJsonObject filters;
     QFileSystemWatcher watcher;
     QJsonObject records;
     int generation = 0;

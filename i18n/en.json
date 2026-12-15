@@ -13,7 +13,7 @@
   "feature.abas.title": "Open folder in new tab",
   "feature.abas.desc": "Right click a folder › Open in new tab. Drag a tab to reorder it, or down to open it in its own window. Ctrl+T opens, Ctrl+Tab switches, Ctrl+Shift+W closes.",
   "feature.etiquetas.title": "Folder colors",
-  "feature.etiquetas.desc": "Right-click › Folder color: preset or custom colors. The sidebar dots filter by color.",
+  "feature.etiquetas.desc": "Right-click › Folder color: preset or custom colors. The dots under Filters in the sidebar list everything with that color; right-click a dot to rename it (e.g. Purple → Urgent) or move it, hover to see its name, and remove a color straight from the list.",
   "feature.ultimo-destino.title": "Remember the last save folder",
   "feature.ultimo-destino.desc": "Save opens in the folder you last saved to, from browsers and local apps.",
   "feature.nome-por-clique.title": "File name in one click",

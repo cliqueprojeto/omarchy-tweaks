@@ -11,6 +11,7 @@ Rectangle {
     signal dismissed()
     signal revealed(string path)
     signal opened(string path, bool folder)
+    signal failed()
     color: theme.background
 
     property int refreshCount: 0
@@ -117,6 +118,11 @@ Rectangle {
                             elide: Text.ElideMiddle
                             size: 11
                         }
+                    }
+                    IconButton {
+                        glyph: "close"
+                        text: "Remover cor"
+                        onClicked: if (!Tags.assign([row.modelData.path], "")) results.failed()
                     }
                     IconButton {
                         glyph: "open"

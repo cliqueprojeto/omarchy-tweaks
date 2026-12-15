@@ -9,8 +9,11 @@ FolioDialog {
     id: dialog
 
     property var paths: []
+    // Com editId, edita uma cor existente em vez de criar.
+    property string editId: ""
+    property bool editCustom: true
     property string chosen: "#4fb3a9"
-    readonly property bool valid: /^#[0-9a-fA-F]{6}$/.test(chosen) && nameField.text.trim().length > 0
+    readonly property bool valid: (editId && !editCustom) || (/^#[0-9a-fA-F]{6}$/.test(chosen) && nameField.text.trim().length > 0)
     readonly property var swatches: [
         "#e05561", "#f26368", "#f28b82", "#ef9949", "#f6b26b", "#eac552", "#c9d65b", "#8bc34a",
         "#59c68b", "#3fb68b", "#4fb3a9", "#4dd0e1", "#65a9f5", "#5c7cfa", "#7e6bf2", "#b68af5",
@@ -19,14 +22,27 @@ FolioDialog {
 
     signal failed()
 
-    title: "Nova cor personalizada"
+    title: editId ? "Renomear cor" : "Nova cor personalizada"
     cardWidth: 460
     visible: false
     onScrimClicked: close()
     Keys.onEscapePressed: close()
 
+    function edit(tag) {
+        paths = []
+        editId = tag.id
+        editCustom = !!tag.custom
+        chosen = tag.color
+        nameField.text = tag.name
+        hexField.text = tag.color
+        visible = true
+        nameField.forceActiveFocus()
+        nameField.selectAll()
+    }
     function ask(items) {
         paths = items || []
+        editId = ""
+        editCustom = true
         nameField.text = ""
         hexField.text = chosen
         visible = true
@@ -36,6 +52,12 @@ FolioDialog {
     function accept() {
         if (!valid)
             return
+        if (editId) {
+            if (!Tags.editColor(editId, nameField.text, editCustom ? chosen : ""))
+                failed()
+            close()
+            return
+        }
         const id = Tags.addColor(nameField.text, chosen)
         if (!id || (paths.length && !Tags.assign(paths, id)))
             failed()
@@ -51,18 +73,20 @@ FolioDialog {
     PlainField {
         id: nameField
         Layout.fillWidth: true
-        placeholderText: "Ex.: Clientes, Urgente, Arquivo morto"
+        placeholderText: dialog.editId && !dialog.editCustom ? "Vazio volta ao nome padrão" : "Ex.: Clientes, Urgente, Arquivo morto"
         maximumLength: 40
         onAccepted: dialog.accept()
     }
     FolioText {
         Layout.fillWidth: true
+        visible: !dialog.editId || dialog.editCustom
         text: "Cor"
         color: theme.secondaryForeground
         size: 12
     }
     GridLayout {
         Layout.fillWidth: true
+        visible: !dialog.editId || dialog.editCustom
         columns: 8
         rowSpacing: 6
         columnSpacing: 6
@@ -90,6 +114,7 @@ FolioDialog {
     }
     RowLayout {
         Layout.fillWidth: true
+        visible: !dialog.editId || dialog.editCustom
         spacing: 10
         Rectangle {
             implicitWidth: Math.round(30 * theme.textScale)
@@ -116,7 +141,7 @@ FolioDialog {
         },
         PlainButton {
             width: Math.min(implicitWidth, dialog.actionsWidth)
-            text: dialog.paths.length ? "Criar e aplicar" : "Criar"
+            text: dialog.editId ? "Salvar" : dialog.paths.length ? "Criar e aplicar" : "Criar"
             primary: true
             enabled: dialog.valid
             onClicked: dialog.accept()
