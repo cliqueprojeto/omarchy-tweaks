@@ -37,12 +37,15 @@ para ligar ou desligar, com as cores do tema aplicado.
 | Botão de ocultar extensões | O botão **.ext** esconde as extensões dos nomes e guarda a escolha. |
 | Permissões rápidas | Ler, Escrever e Executar por Dono, Grupo e Outros, mais as colunas Permissões e Dono. |
 | Colunas e ordenação | Inclua, remova, reordene e ordene colunas. O arranjo vale para todas as janelas. |
-| Clique traz a janela para a frente | No modo flutuante, a janela clicada sobe na hora. |
-| Alt+Tab pela ordem de uso | Alterna pela ordem de uso entre as janelas das áreas de trabalho visíveis em todos os monitores. Um clique reinicia a sequência. **Super+Tab** faz o mesmo, como o ⌘+Tab do Mac. |
+| Ações rápidas no Files | Clique direito em arquivos mostra direto no menu, com os ícones, as ações rápidas dos aplicativos instalados (menus de serviço do KDE/Dolphin, ações do Nemo e do file-manager-actions, ações do Thunar, scripts do Nautilus/Nemo/Caja), só as que servem para os tipos selecionados. |
+| Clique traz a janela para a frente | Um clique em qualquer parte da janela, em qualquer monitor, dá o foco e traz para a frente. O mouse continua chegando às janelas de trás (rolagem, destaque), então nenhuma janela fica travada. |
+| Alt+Tab pela ordem de uso | Segure Alt e aperte Tab para percorrer as janelas pela ordem de uso, nas áreas de trabalho visíveis em todos os monitores; solte Alt para escolher. Um clique reinicia a sequência. **Super+Tab** faz o mesmo, como o ⌘+Tab do Mac. |
+| Janelas flutuantes livres | Numa área de trabalho no modo flutuante, as janelas nunca viram rolagem ou mosaico. Arraste até a borda esquerda ou direita para ocupar metade da tela, até um canto para um quarto, ou até o topo para maximizar; ao arrastar de volta, ela recupera o tamanho. O botão de mosaico da barra de título (e **Super+T**) abre os **layouts de encaixe** como no Windows 11, com animação, e a janela continua flutuante. |
 | Wall de janelas | Mostra as janelas abertas na aba *Janelas abertas*. |
 | Avisos no tamanho certo | Avisos como *Salvar alterações?* mantêm o próprio tamanho, em vez de abrir do tamanho de um seletor de arquivos. |
 | Diálogos no tema do sistema | As janelas GTK seguem a paleta do tema. *Mapear diálogos* aponta os que estão fora do padrão. |
 | Estúdio de cores | Seletor de cores, captura da tela, formatos, contraste, paletas e cores salvas com nome. |
+| Avisar de atualizações | Uma vez por dia procura uma versão nova no GitHub e mostra uma notificação. No painel, o botão **Atualizar** baixa, confere (SHA-256) e aplica a versão nova sem desinstalar. Desligado, nada é verificado. |
 
 ## Estúdio de cores
 
@@ -66,18 +69,29 @@ bash omarchy-tweaks-<versão>-instalador.run --remover # desinstala
 
 **Pelo Omarchy, com um repositório git:** `omarchy plugin add https://github.com/cliqueprojeto/omarchy-tweaks --enable`.
 
+**Atualizar:** quando sai uma versão nova, chega uma notificação; abra o painel e clique em **Atualizar**.
+Vale para as duas formas de instalação e mantém as suas escolhas. No terminal: `gcp-explorador atualizar`.
+
 Ao carregar, o plugin instala sozinho as partes de sistema na conta do usuário, sem tocar em `/usr`.
 São estas:
 
 - o comando `~/.local/bin/gcp-explorador`;
 - o módulo `~/.config/hypr/gcp-explorador.lua`;
 - a unidade `gcp-explorador.path`, que aplica o estado quando o plugin é habilitado, desabilitado ou removido;
+- o temporizador diário `gcp-explorador-atualizacoes.timer`, que procura versões novas (só com *Avisar de atualizações* ligado);
+- o plugin do Folio `~/.local/share/folio/plugins/omarchy-tweaks-acoes/`, gerado com as ações rápidas dos aplicativos instalados;
 - o atalho em Aplicativos e o item em Configurar;
 - a interface do Files, vinda de `sistema/folio-paineis`.
 
 Com o plugin desabilitado ou removido, tudo volta ao padrão: os recursos desligam, o ícone avulso do Wall
 volta à barra e saem o atalho e o item de menu. As preferências ficam guardadas.
 `gcp-explorador desinstalar` retira também as partes de sistema.
+
+## Privacidade
+
+A única conexão de rede é a verificação de atualizações: uma vez por dia o plugin pergunta ao GitHub
+qual é a última versão. Nada sobre você ou seus arquivos é enviado, e desligar *Avisar de atualizações*
+interrompe a verificação. Não usa `sudo`.
 
 ## Requisitos
 

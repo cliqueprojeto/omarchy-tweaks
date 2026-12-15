@@ -73,7 +73,7 @@ fim=$(jq '(.bar.layout.right // []) | length' "$CONFIG_HOME/omarchy/shell.json" 
 "$DEST/bin/gcp-explorador" sincronizar --quieto || true
 
 # 4) Recarrega o shell para carregar a versão nova de uma vez só.
-omarchy restart shell >/dev/null 2>&1 || true
+[[ -n ${OMARCHY_TWEAKS_SEM_REINICIO:-} ]] || omarchy restart shell >/dev/null 2>&1 || true
 
 msg "Pronto!"
 cat <<'TXT'

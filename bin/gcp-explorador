@@ -11,6 +11,10 @@
 #   gcp-explorador desinstalar              retira as partes de sistema e volta ao padrão
 #   gcp-explorador mapear-dialogos [--json] lista diálogos abertos fora do padrão
 #   gcp-explorador verificar                confere a instalação
+#   gcp-explorador atualizacoes verificar   procura uma versão nova (uma vez por dia)
+#   gcp-explorador atualizar                instala a versão nova, sem desinstalar
+#   gcp-explorador encaixe-menu <endereço>  seletor de layouts de encaixe da janela
+#   gcp-explorador encaixar <endereço> x y l a  encaixa a janela (frações da tela)
 #
 # O plugin desabilitado ou removido em Configurar > Plugins equivale a tudo desligado:
 # a unidade de usuário gcp-explorador.path roda `sincronizar` quando isso muda.
@@ -61,6 +65,33 @@ gravar() { # gravar <arquivo> (conteúdo na entrada) — atômico, só se mudou
   chmod 644 "$tmp" && mv -f "$tmp" "$alvo"
 }
 
+# Travas: só dentro da pasta de estado do próprio usuário (nunca em /tmp nem
+# numa pasta comum a outras contas), conferindo dono e tipo antes de abrir, e
+# sempre com prazo. trava <nome> <segundos> abre $STATE/.<nome>.lock e deixa o
+# descritor em TRAVA_FD; 0 segundos = não espera (falha se estiver ocupada).
+pasta_estado() {
+  [[ -d $STATE ]] || mkdir -p -m 700 "$STATE" 2>/dev/null
+  if [[ ! -d $STATE || -L $STATE || ! -O $STATE ]]; then
+    echo "gcp-explorador: $STATE precisa ser uma pasta sua" >&2
+    return 1
+  fi
+}
+
+trava() {
+  local nome=$1 espera=$2 arquivo
+  pasta_estado || return 1
+  arquivo="$STATE/.$nome.lock"
+  if [[ -L $arquivo || ( -e $arquivo && ! -f $arquivo ) ]] || { [[ -e $arquivo ]] && [[ ! -O $arquivo ]]; }; then
+    rm -f -- "$arquivo" || return 1
+  fi
+  exec {TRAVA_FD}>>"$arquivo" || return 1
+  if (( espera == 0 )); then
+    flock -n "$TRAVA_FD"
+  else
+    flock -w "$espera" "$TRAVA_FD"
+  fi
+}
+
 prefs() { [[ -s $PREFS ]] && jq -e 'type == "object"' "$PREFS" >/dev/null 2>&1 && cat "$PREFS" || echo '{}'; }
 
 plugin_ativo() {
@@ -98,10 +129,10 @@ cmd_definir() {
   local id=${1:-} valor=${2:-}
   jq -e --arg id "$id" '.recursos | any(.id == $id)' "$(catalogo)" >/dev/null || { echo "Recurso desconhecido: $id" >&2; exit 2; }
   case "$valor" in on|true|1|ligar) valor=true ;; off|false|0|desligar) valor=false ;; *) echo "Use on ou off" >&2; exit 2 ;; esac
-  mkdir -p "$STATE"
-  exec {lock}>"$STATE/.lock"; flock "$lock"
+  trava preferencias 15 || { echo "gcp-explorador: preferências ocupadas, tente de novo" >&2; exit 1; }
+  local lock=$TRAVA_FD
   prefs | jq --arg id "$id" --argjson v "$valor" '.[$id] = $v' | gravar "$PREFS"
-  flock -u "$lock"
+  flock -u "$lock"; exec {lock}>&-
   cmd_sincronizar --quieto
 }
 
@@ -179,11 +210,24 @@ aplicar_dock() { # aplicar_dock true|false
   return 0
 }
 
+# Ações rápidas no menu do botão direito do Files: um plugin do próprio Folio,
+# refeito só quando os programas instalados mudam.
+aplicar_acoes() { # aplicar_acoes true|false
+  local gerador="$LIB/acoes-rapidas"
+  [[ -x $gerador ]] || gerador="$HERE/acoes-rapidas"
+  [[ -x $gerador ]] || return 0
+  if [[ $1 == true ]]; then
+    timeout 20 "$gerador" gerar --quieto >/dev/null 2>&1 && return 0
+  elif [[ -e ${XDG_DATA_HOME:-$HOME/.local/share}/folio/plugins/omarchy-tweaks-acoes ]]; then
+    "$gerador" remover >/dev/null 2>&1 && echo "acoes"
+  fi
+  return 0
+}
+
 cmd_sincronizar() {
   local quieto=0 e ef ativo feitos=()
   [[ ${1:-} == --quieto ]] && quieto=1
-  mkdir -p "$STATE"
-  exec {lock}>"$STATE/.sync.lock"; flock "$lock"
+  trava sincronizar 60 || { echo "gcp-explorador: outra sincronização em andamento" >&2; return 1; }
   ativo=$(plugin_ativo)
   e=$(estado_json "$ativo")
   ef=$(jq '.efetivo + {"plugin-ativo": .ativo}' <<<"$e")
@@ -192,6 +236,7 @@ cmd_sincronizar() {
   r=$(aplicar_hypr "$ef") && [[ -n $r ]] && feitos+=("$r")
   r=$(aplicar_gtk "$(jq -r '.["dialogos-tema"]' <<<"$ef")") && [[ -n $r ]] && feitos+=("$r")
   r=$(aplicar_wall "$(jq -r '.["wall-janelas"]' <<<"$ef")") && [[ -n $r ]] && feitos+=("$r")
+  r=$(aplicar_acoes "$(jq -r '.["acoes-rapidas"]' <<<"$ef")") && [[ -n $r ]] && feitos+=("$r")
   r=$(aplicar_atalhos "$ativo") && [[ -n $r ]] && feitos+=($r)
   r=$(aplicar_dock "$(jq -r '(.["dock-contadores"] == true or .["dock-previas"] == true) and .["plugin-ativo"] != false' <<<"$ef")") && [[ -n $r ]] && feitos+=("$r")
   (( quieto )) || echo "Sincronizado (plugin $( [[ $ativo == true ]] && echo habilitado || echo inativo ))${feitos:+: ${feitos[*]}}"
@@ -287,8 +332,30 @@ Unit=gcp-explorador.service
 [Install]
 WantedBy=default.target
 EOF
+  gravar "$UNITS/gcp-explorador-atualizacoes.service" <<EOF
+[Unit]
+Description=Omarchy Tweaks: procura uma versão nova
+
+[Service]
+Type=oneshot
+ExecStart=$bin atualizacoes verificar --notificar
+EOF
+  gravar "$UNITS/gcp-explorador-atualizacoes.timer" <<EOF
+[Unit]
+Description=Omarchy Tweaks: procura uma versão nova uma vez por dia
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=1d
+RandomizedDelaySec=30min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
   systemctl --user daemon-reload 2>/dev/null
   systemctl --user enable --now gcp-explorador.path >/dev/null 2>&1
+  systemctl --user enable --now gcp-explorador-atualizacoes.timer >/dev/null 2>&1
 }
 
 folio_fonte() {
@@ -330,7 +397,13 @@ cmd_instalar() {
   local fonte folio_src se_preciso=0 sem_folio=0 a
   for a in "$@"; do case "$a" in --se-preciso) se_preciso=1 ;; --sem-folio) sem_folio=1 ;; esac; done
   fonte=$(fonte_plugin) || { echo "Fontes do plugin não encontradas." >&2; exit 1; }
-  exec {ilock}>"${XDG_RUNTIME_DIR:-/tmp}/gcp-explorador-instalar.lock"; flock "$ilock"
+  # Uma instalação por vez. Ao carregar o plugin (--se-preciso), se outra já
+  # está em andamento, não espera: ela faz o mesmo trabalho.
+  if (( se_preciso )); then
+    trava instalar 0 || return 0
+  else
+    trava instalar 300 || { echo "Outra instalação do Omarchy Tweaks está em andamento." >&2; exit 1; }
+  fi
   # Consentimento: carregar o plugin nunca mexe na configuração do usuário.
   # Sem instalação anterior, só marca "pendente"; o painel pede a
   # confirmação (botão Instalar) e o instalar.sh conta como confirmação.
@@ -342,6 +415,7 @@ cmd_instalar() {
   if (( se_preciso )) && [[ $fonte != "$LIB" ]] &&
       cmp -s "$fonte/bin/gcp-explorador" "$LIB/gcp-explorador" &&
       cmp -s "$fonte/catalogo.json" "$LIB/catalogo.json" &&
+      cmp -s "$fonte/bin/acoes-rapidas" "$LIB/acoes-rapidas" &&
       cmp -s "$fonte/sistema/hypr/gcp-explorador.lua" "$HYPR/gcp-explorador.lua" &&
       cmd_verificar >/dev/null 2>&1 &&
       { (( sem_folio )) || ! folio_src=$(folio_fonte "$fonte") || folio_atual "$folio_src"; }; then
@@ -357,6 +431,7 @@ cmd_instalar() {
     install -m644 "$fonte/catalogo.json" "$LIB/catalogo.json"
     install -m644 "$fonte/sistema/hypr/gcp-explorador.lua" "$LIB/gcp-explorador.lua"
     install -m755 "$fonte/bin/tema-gtk" "$LIB/tema-gtk"
+    install -m755 "$fonte/bin/acoes-rapidas" "$LIB/acoes-rapidas"
   fi
   ln -sfn "$LIB/gcp-explorador" "$HOME/.local/bin/gcp-explorador"
   # 2) Hyprland: módulo e carregamento no fim de bindings.lua.
@@ -394,8 +469,11 @@ EOF
 }
 
 cmd_desinstalar() {
-  systemctl --user disable --now gcp-explorador.path >/dev/null 2>&1
-  rm -f "$UNITS/gcp-explorador.path" "$UNITS/gcp-explorador.service"
+  systemctl --user disable --now gcp-explorador.path gcp-explorador-atualizacoes.timer >/dev/null 2>&1
+  local unidade
+  for unidade in gcp-explorador.path gcp-explorador.service gcp-explorador-atualizacoes.service gcp-explorador-atualizacoes.timer; do
+    rm -f "$UNITS/$unidade"
+  done
   systemctl --user daemon-reload 2>/dev/null
   # Tudo desligado para o Folio; Hyprland e barra voltam ao padrão.
   mkdir -p "$STATE"
@@ -404,6 +482,7 @@ cmd_desinstalar() {
   aplicar_atalhos false >/dev/null
   aplicar_gtk false >/dev/null
   aplicar_dock false >/dev/null
+  aplicar_acoes false >/dev/null
   rm -f "$GTK_HOOK"
   if [[ -f $BINDINGS ]]; then
     sed -i '/^-- .*Omarchy Tweaks\|^-- .*Explorador e Janelas/d; /^require("hypr\.gcp-explorador")$/d' "$BINDINGS"
@@ -454,6 +533,9 @@ cmd_mapear() {
 }
 
 cmd_verificar() {
+  if [[ ${1:-} == --reparar ]]; then
+    cmd_instalar --se-preciso >/dev/null 2>&1
+  fi
   local falhas=()
   [[ -f $PLUGIN_DIR/manifest.json ]] || falhas+=("plugin-ausente")
   [[ -x $LIB/gcp-explorador && -L $HOME/.local/bin/gcp-explorador ]] || falhas+=("comando")
@@ -471,6 +553,207 @@ cmd_verificar() {
   echo "Omarchy Tweaks: instalação completa."
 }
 
+# Atualizações. Instalado pelo Omarchy (omarchy plugin add), o plugin é um
+# clone git: a verificação busca o repositório de origem e a atualização usa
+# `omarchy plugin update`, que só avança (fast-forward) e valida. Instalado pelo
+# instalador .run, a verificação lê a última versão publicada no GitHub e a
+# atualização baixa o pacote dessa versão, confere o SHA-256 e o instala por
+# cima, sem desinstalar. A verificação diária só roda com a chave "Avisar de
+# atualizações" ligada; o botão Atualizar é sempre um pedido explícito.
+REPO="cliqueprojeto/omarchy-tweaks"
+ATUALIZACAO="$STATE/atualizacao.json"
+INTERVALO_VERIFICACAO=$((20 * 3600))
+
+versao_atual() { jq -r '.version // empty' "$PLUGIN_DIR/manifest.json" 2>/dev/null; }
+versao_maior() { # versao_maior a b → a > b
+  [[ $1 != "$2" && $(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1) == "$1" ]]
+}
+versao_valida() { [[ ${1:-} =~ ^[0-9]+(\.[0-9]+){1,3}$ ]]; }
+
+estado_atualizacao() { # estado_atualizacao <filtro jq> [argumentos do jq...]
+  local filtro=$1; shift
+  pasta_estado || return 1
+  { [[ -s $ATUALIZACAO ]] && jq -e 'type == "object"' "$ATUALIZACAO" >/dev/null 2>&1 && cat "$ATUALIZACAO" || echo '{}'; } |
+    jq "$@" "$filtro" | gravar "$ATUALIZACAO" >/dev/null || true
+}
+
+ultima_versao() {
+  local v
+  if [[ -d $PLUGIN_DIR/.git ]]; then
+    GIT_TERMINAL_PROMPT=0 timeout 30 git -C "$PLUGIN_DIR" fetch --quiet origin HEAD 2>/dev/null || return 1
+    v=$(git -C "$PLUGIN_DIR" show FETCH_HEAD:manifest.json 2>/dev/null | jq -r '.version // empty')
+  else
+    v=$(curl -fsSL --max-time 20 -H 'Accept: application/vnd.github+json' \
+      "https://api.github.com/repos/$REPO/releases/latest" 2>/dev/null | jq -r '.tag_name // empty' | sed 's/^v//')
+  fi
+  versao_valida "$v" && echo "$v"
+}
+
+cmd_atualizacoes() {
+  local sub=${1:-verificar} notificar=0 forcar=0 a
+  for a in "${@:2}"; do case "$a" in --notificar) notificar=1 ;; --forcar) forcar=1 ;; esac; done
+  [[ $sub == verificar ]] || { echo "Uso: gcp-explorador atualizacoes verificar [--notificar] [--forcar]" >&2; exit 2; }
+  local ef atual nova agora ultima
+  ef=$(jq -r '.["atualizacoes"] // false' "$EFETIVO" 2>/dev/null)
+  if [[ $ef != true && $forcar == 0 ]]; then return 0; fi
+  atual=$(versao_atual); versao_valida "$atual" || return 0
+  agora=$(date +%s)
+  ultima=$(jq -r '.verificado // 0' "$ATUALIZACAO" 2>/dev/null || echo 0)
+  [[ $ultima =~ ^[0-9]+$ ]] || ultima=0
+  if (( ! forcar && agora - ultima < INTERVALO_VERIFICACAO )); then
+    # Verificada há pouco: só acerta a versão atual (depois de atualizar).
+    estado_atualizacao '.atual = $a' --arg a "$atual"
+    return 0
+  fi
+  trava atualizacoes 0 || return 0
+  nova=$(ultima_versao) || { estado_atualizacao '.verificado = $t' --argjson t "$agora"; return 0; }
+  if versao_maior "$nova" "$atual"; then
+    estado_atualizacao '.atual = $a | .nova = $n | .verificado = $t | .estado = "disponivel"' \
+      --arg a "$atual" --arg n "$nova" --argjson t "$agora"
+    if (( notificar )) && [[ $(jq -r '.avisada // ""' "$ATUALIZACAO" 2>/dev/null) != "$nova" ]]; then
+      if command -v notify-send >/dev/null; then
+        notify-send -a "Omarchy Tweaks" -i omarchy-tweaks "Omarchy Tweaks $nova" \
+          "Uma nova versão está disponível. Abra o painel 󱧼 e clique em Atualizar." >/dev/null 2>&1 || true
+      fi
+      estado_atualizacao '.avisada = $n' --arg n "$nova"
+    fi
+    echo "Nova versão: $nova (instalada: $atual)"
+  else
+    estado_atualizacao '.atual = $a | .nova = null | .verificado = $t | .estado = "em-dia"' \
+      --arg a "$atual" --argjson t "$agora"
+    echo "Omarchy Tweaks $atual está em dia."
+  fi
+}
+
+atualizacao_falhou() { estado_atualizacao '.estado = "erro"'; echo "$1"; exit 1; }
+
+cmd_atualizar() {
+  local atual nova
+  atual=$(versao_atual)
+  trava atualizar 0 || { echo "Uma atualização já está em andamento."; exit 1; }
+  estado_atualizacao '.estado = "atualizando"'
+  if [[ -d $PLUGIN_DIR/.git ]]; then
+    GIT_TERMINAL_PROMPT=0 timeout 300 omarchy plugin update "$ID" --yes >/dev/null 2>&1 ||
+      atualizacao_falhou "Não foi possível atualizar (veja: omarchy plugin update $ID)."
+  else
+    nova=$(ultima_versao) || atualizacao_falhou "Sem conexão com o GitHub."
+    if ! versao_maior "$nova" "${atual:-0}"; then
+      estado_atualizacao '.estado = "em-dia" | .nova = null'
+      echo "Omarchy Tweaks $atual já está em dia."
+      return 0
+    fi
+    local tmp pacote url dir
+    pasta_estado || exit 1
+    tmp=$(mktemp -d "$STATE/.atualizacao.XXXXXX") || exit 1
+    # shellcheck disable=SC2064
+    trap "rm -rf -- '$tmp'" EXIT
+    pacote="omarchy-tweaks-$nova.tar.gz"
+    url="https://github.com/$REPO/releases/download/v$nova"
+    curl -fsSL --max-time 120 -o "$tmp/$pacote" "$url/$pacote" &&
+      curl -fsSL --max-time 30 -o "$tmp/$pacote.sha256" "$url/$pacote.sha256" &&
+      (cd "$tmp" && sha256sum -c --status "$pacote.sha256") ||
+      atualizacao_falhou "O pacote da versão $nova não pôde ser baixado ou conferido."
+    mkdir "$tmp/pacote" && tar -xzf "$tmp/$pacote" -C "$tmp/pacote" --no-same-owner ||
+      atualizacao_falhou "O pacote da versão $nova está corrompido."
+    dir=$(find "$tmp/pacote" -mindepth 1 -maxdepth 1 -type d | head -1)
+    [[ -n $dir && -f $dir/manifest.json && $(jq -r .version "$dir/manifest.json") == "$nova" && -f $dir/instalar.sh ]] ||
+      atualizacao_falhou "O pacote da versão $nova é inválido."
+    OMARCHY_TWEAKS_SEM_REINICIO=1 bash "$dir/instalar.sh" >/dev/null 2>&1 ||
+      atualizacao_falhou "A instalação da versão $nova falhou."
+  fi
+  # Partes de sistema da versão nova (com o consentimento já dado).
+  nova=$(versao_atual)
+  [[ -x $PLUGIN_DIR/bin/gcp-explorador ]] && "$PLUGIN_DIR/bin/gcp-explorador" instalar --se-preciso >/dev/null 2>&1
+  estado_atualizacao '.atual = $n | .nova = null | .estado = "atualizado" | .avisada = null' --arg n "$nova"
+  echo "Atualizado para a versão $nova. O painel recarrega em instantes."
+  # O shell recarrega com a versão nova, fora deste processo (filho do painel).
+  if command -v systemd-run >/dev/null; then
+    systemd-run --user --quiet --collect --on-active=2 omarchy restart shell >/dev/null 2>&1 || true
+  else
+    (sleep 2; setsid omarchy restart shell >/dev/null 2>&1 &) || true
+  fi
+}
+
+# Layouts de encaixe (como no Windows 11) para janelas flutuantes.
+# encaixe-menu <endereço>: abre o seletor de layouts junto do ponteiro.
+# encaixar <endereço> <x> <y> <largura> <altura>: frações (0–1) da área útil do
+# monitor da janela. A janela continua flutuante; o Hyprland anima o movimento.
+endereco_valido() { [[ ${1:-} =~ ^0x[0-9a-fA-F]{1,16}$ ]]; }
+
+hypr_sessao() {
+  [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] || HYPRLAND_INSTANCE_SIGNATURE=$(ls -t "${XDG_RUNTIME_DIR:-/run/user/$UID}/hypr" 2>/dev/null | head -1)
+  export HYPRLAND_INSTANCE_SIGNATURE
+  [[ -n $HYPRLAND_INSTANCE_SIGNATURE ]]
+}
+
+cmd_encaixe_menu() {
+  local addr=${1:-} janela monitores cursor dados
+  endereco_valido "$addr" || { echo "Uso: gcp-explorador encaixe-menu <endereço da janela>" >&2; exit 2; }
+  hypr_sessao || exit 1
+  janela=$(hyprctl clients -j 2>/dev/null | jq -c --arg a "$addr" '[.[] | select(.address == $a)][0] // empty') || exit 1
+  [[ -n $janela ]] || exit 1
+  monitores=$(hyprctl monitors -j 2>/dev/null) || exit 1
+  cursor=$(hyprctl cursorpos -j 2>/dev/null) || cursor='{}'
+  dados=$(jq -rn --argjson j "$janela" --argjson m "$monitores" --argjson c "$cursor" '
+    ($m[] | select(.id == $j.monitor)) as $o
+    | (($c.x // ($j.at[0] + $j.size[0] / 2)) - $o.x) as $x
+    | (($c.y // $j.at[1]) - $o.y) as $y
+    | "\($o.name)\t\($x | floor)\t\($y | floor)"') || exit 1
+  local mon x y
+  IFS=$'\t' read -r mon x y <<<"$dados"
+  [[ -n $mon ]] || exit 1
+  timeout 3 omarchy-shell omarchy-tweaks-encaixe abrir "$addr" "$mon" "$x" "$y" >/dev/null 2>&1
+}
+
+fracao() { [[ ${1:-} =~ ^(0(\.[0-9]+)?|1(\.0+)?|\.[0-9]+)$ ]]; }
+
+cmd_encaixar() {
+  local addr=${1:-} fx=${2:-} fy=${3:-} fw=${4:-} fh=${5:-}
+  endereco_valido "$addr" && fracao "$fx" && fracao "$fy" && fracao "$fw" && fracao "$fh" ||
+    { echo "Uso: gcp-explorador encaixar <endereço> <x> <y> <largura> <altura> (frações de 0 a 1)" >&2; exit 2; }
+  hypr_sessao || exit 1
+  local janela monitores gap barra=0 geo
+  janela=$(hyprctl clients -j 2>/dev/null | jq -c --arg a "$addr" '[.[] | select(.address == $a)][0] // empty') || exit 1
+  [[ -n $janela ]] || exit 1
+  monitores=$(hyprctl monitors -j 2>/dev/null) || exit 1
+  gap=$(hyprctl getoption general.gaps_out -j 2>/dev/null | jq -r '(.custom // .int // "10") | tostring | split(" ")[0] | tonumber? // 10' 2>/dev/null)
+  [[ $gap =~ ^[0-9]+$ ]] || gap=10
+  (( gap > 24 )) && gap=24
+  # Barra de título das janelas flutuantes do Omarchy: fica acima da janela.
+  if jq -e '(.tags // []) | any(test("^omarchy-titlebar"))' <<<"$janela" >/dev/null &&
+      hyprctl plugin list 2>/dev/null | grep -qi 'bar'; then
+    barra=30
+  fi
+  geo=$(jq -rn --argjson j "$janela" --argjson m "$monitores" --argjson g "$gap" --argjson b "$barra" \
+    --argjson fx "$fx" --argjson fy "$fy" --argjson fw "$fw" --argjson fh "$fh" '
+    ($m[] | select(.id == $j.monitor)) as $o
+    | (if (($o.transform // 0) % 2) == 1 then [$o.height, $o.width] else [$o.width, $o.height] end) as $px
+    | ($px[0] / $o.scale | floor) as $W | ($px[1] / $o.scale | floor) as $H
+    | ($o.reserved // [0,0,0,0]) as $r
+    | {x: ($o.x + $r[0] + $g), y: ($o.y + $r[1] + $g), w: ($W - $r[0] - $r[2] - 2 * $g), h: ($H - $r[1] - $r[3] - 2 * $g)} as $a
+    # Meio vão entre zonas vizinhas, nenhum na borda da área.
+    | (if $fx > 0.001 then $g / 2 else 0 end) as $gl
+    | (if ($fx + $fw) < 0.999 then $g / 2 else 0 end) as $gr
+    | (if $fy > 0.001 then $g / 2 else 0 end) as $gt
+    | (if ($fy + $fh) < 0.999 then $g / 2 else 0 end) as $gb
+    | [($a.x + $a.w * $fx + $gl), ($a.y + $a.h * $fy + $gt + $b),
+       ($a.w * $fw - $gl - $gr), ($a.h * $fh - $gt - $gb - $b)]
+    | map(floor) | @tsv') || exit 1
+  local x y w h
+  IFS=$'\t' read -r x y w h <<<"$geo"
+  [[ $x =~ ^-?[0-9]+$ && $y =~ ^-?[0-9]+$ && $w =~ ^[0-9]+$ && $h =~ ^[0-9]+$ ]] || exit 1
+  local sel="address:$addr"
+  if [[ $(jq -r '.fullscreen // 0' <<<"$janela") != 0 ]]; then
+    hyprctl dispatch "hl.dsp.window.fullscreen({ mode = \"maximized\", action = \"unset\", window = \"$sel\" })" >/dev/null
+  fi
+  if [[ $(jq -r '.floating' <<<"$janela") != true ]]; then
+    hyprctl dispatch "hl.dsp.window.float({ action = \"on\", window = \"$sel\" })" >/dev/null
+  fi
+  hyprctl dispatch "hl.dsp.window.resize({ x = $w, y = $h, relative = false, window = \"$sel\" })" >/dev/null
+  hyprctl dispatch "hl.dsp.window.move({ x = $x, y = $y, relative = false, window = \"$sel\" })" >/dev/null
+  hyprctl dispatch "hl.dsp.focus({ window = \"$sel\" })" >/dev/null
+}
+
 case "${1:-estado}" in
   estado) shift; cmd_estado "$@" ;;
   definir) shift; cmd_definir "$@" ;;
@@ -480,6 +763,10 @@ case "${1:-estado}" in
   desinstalar) shift; cmd_desinstalar "$@" ;;
   mapear-dialogos) shift; cmd_mapear "$@" ;;
   verificar) shift; cmd_verificar "$@" ;;
-  -h|--help|ajuda) sed -n '2,15p' "$SELF" | sed 's/^# \{0,1\}//' ;;
+  encaixe-menu) shift; cmd_encaixe_menu "$@" ;;
+  atualizacoes) shift; cmd_atualizacoes "$@" ;;
+  atualizar) shift; cmd_atualizar "$@" ;;
+  encaixar) shift; cmd_encaixar "$@" ;;
+  -h|--help|ajuda) sed -n '2,19p' "$SELF" | sed 's/^# \{0,1\}//' ;;
   *) echo "Comando desconhecido: $1 (veja gcp-explorador --help)" >&2; exit 2 ;;
 esac

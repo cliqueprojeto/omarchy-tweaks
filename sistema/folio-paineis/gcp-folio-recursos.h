@@ -26,6 +26,8 @@
 #include <QJsonObject>
 #include <QObject>
 #include <QSaveFile>
+#include <QDateTime>
+#include <QUrl>
 #include <QVariantMap>
 
 class GcpFolioRecursos : public QObject
@@ -163,6 +165,32 @@ public:
         return systemIcons;
     }
 
+    // Ícone de uma ação rápida (plugin omarchy-tweaks-acoes do Folio, gerado
+    // pelo Omarchy Tweaks a partir dos menus de serviço do Dolphin, ações do
+    // Nemo e de outros gerenciadores). URL do arquivo, ou "" sem ícone.
+    Q_INVOKABLE QString iconeAcao(const QString &plugin, const QString &id) const
+    {
+        if (plugin != QLatin1String("omarchy-tweaks-acoes") || !ativo(QStringLiteral("acoes-rapidas")))
+            return {};
+        const QString data = qEnvironmentVariable("XDG_DATA_HOME");
+        const QString file = (QDir::isAbsolutePath(data) ? data : QDir::homePath() + "/.local/share")
+                             + "/folio/plugins/omarchy-tweaks-acoes/icones.json";
+        const QFileInfo info(file);
+        const qint64 stamp = info.exists() ? info.lastModified().toMSecsSinceEpoch() ^ info.size() : -1;
+        if (stamp != actionIconsStamp) {
+            actionIconsStamp = stamp;
+            actionIcons.clear();
+            const auto object = readJson(file, 1 << 20);
+            for (auto it = object.begin(); it != object.end(); ++it)
+                if (it.value().isString())
+                    actionIcons.insert(it.key(), it.value().toString());
+        }
+        const QString path = actionIcons.value(id);
+        if (path.isEmpty() || !QFileInfo(path).isFile())
+            return {};
+        return QUrl::fromLocalFile(path).toString();
+    }
+
     // Itens em drives montados (nuvem montada em FUSE, rede) e em
     // discos sem lixeira gravável não podem ir para a lixeira: o Folio
     // mostrava "Não foi possível mover para a lixeira". Esses vão direto para
@@ -265,6 +293,8 @@ private:
     QHash<QString, QString> icons;
     int iconsRevision = 0;
     mutable QVariantList systemIcons;
+    mutable QHash<QString, QString> actionIcons;
+    mutable qint64 actionIconsStamp = -2;
     QFileSystemWatcher watcher;
     QVariantMap flags;
     bool hide = false;

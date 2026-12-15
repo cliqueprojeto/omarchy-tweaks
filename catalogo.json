@@ -20,6 +20,10 @@
     {
       "id": "cores",
       "icone": "󰏘"
+    },
+    {
+      "id": "plugin",
+      "icone": "󰚰"
     }
   ],
   "recursos": [
@@ -96,6 +100,14 @@
       "item": 8
     },
     {
+      "id": "acoes-rapidas",
+      "secao": "explorador",
+      "icone": "󱐋",
+      "alvo": "folio",
+      "padrao": true,
+      "item": 15
+    },
+    {
       "id": "foco-clique",
       "secao": "janelas",
       "icone": "󰳽",
@@ -127,6 +139,14 @@
       "padrao": true,
       "item": 11,
       "depende": "alt-tab"
+    },
+    {
+      "id": "janelas-livres",
+      "secao": "janelas",
+      "icone": "󰕴",
+      "alvo": "hypr",
+      "padrao": true,
+      "item": 16
     },
     {
       "id": "wall-janelas",
@@ -175,6 +195,14 @@
       "alvo": "shell",
       "padrao": true,
       "item": 13
+    },
+    {
+      "id": "atualizacoes",
+      "secao": "plugin",
+      "icone": "󰚰",
+      "alvo": "plugin",
+      "padrao": true,
+      "item": 17
     }
   ]
 }

@@ -17,7 +17,7 @@ REQUIRE='require("hypr.gcp-folio")'
 
 qml=(GcpTagMenu.qml GcpTagResults.qml GcpListHeader.qml GcpFolderTabs.qml GcpColorDialog.qml GcpPermissionsDialog.qml GcpIconDialog.qml)
 assinatura() {
-  (cd "$P" && sha256sum -- gcp-folio-ui.cpp gcp-folio-ui.map gcp-folio-tags.h gcp-folio-files.h gcp-folio-recursos.h gerar-ui.py "${qml[@]}") \
+  (cd "$P" && sha256sum -- gcp-folio-ui.cpp gcp-folio-ui.map gcp-folio-tags.h gcp-folio-files.h gcp-folio-recursos.h gerar-ui.py folio "${qml[@]}") \
     | sha256sum | cut -d ' ' -f 1
 }
 if [[ ${1:-} == --assinatura ]]; then
@@ -61,8 +61,12 @@ elif [[ ! -x "$BINDIR/folio" || ! -f "$LIBDIR/libgcp-folio-ui.so" ]]; then
 fi
 
 mkdir -p "$STATE_HOME/omarchy-tweaks"
-exec {folio_lock}>"$STATE_HOME/omarchy-tweaks/instalar-folio.lock"
-flock "$folio_lock"
+# Trava na pasta de estado do próprio usuário, conferida antes de abrir.
+trava="$STATE_HOME/omarchy-tweaks/instalar-folio.lock"
+[[ -O $STATE_HOME/omarchy-tweaks && ! -L $STATE_HOME/omarchy-tweaks ]] || { echo "A pasta de estado precisa ser sua." >&2; exit 1; }
+if [[ -L $trava || ( -e $trava && ! -f $trava ) ]]; then rm -f -- "$trava"; fi
+exec {folio_lock}>>"$trava"
+flock -w 300 "$folio_lock" || { echo "Outra instalação do Files está em andamento." >&2; exit 1; }
 
 if [[ ${1:-} != --sem-backup ]]; then
   B="$STATE_HOME/omarchy-tweaks/backups/$(date +%Y%m%d-%H%M%S)-folio-paineis"
@@ -103,6 +107,8 @@ for f in "${qml[@]}" libgcp-folio-ui.so assinatura gerar-ui.py; do
   mv -f "$LIBDIR/$f.novo" "$LIBDIR/$f"
 done
 if [[ ${1:-} == --somente-ui ]]; then
+  # O lançador também é do plugin: acompanha a versão.
+  install -Dm755 "$P/folio" "$BINDIR/folio.novo" && mv -f "$BINDIR/folio.novo" "$BINDIR/folio"
   echo "Interface do Folio atualizada."
   exit
 fi

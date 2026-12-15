@@ -105,17 +105,40 @@ Panel {
   // Integrações do sistema (Hyprland, Files, atalhos) só com a confirmação
   // do usuário: até lá, o painel mostra o pedido.
   readonly property bool needsConsent: parse(installFile.text, ({})).instalado === false
+  // Atualizações: o comando grava a versão nova encontrada (verificação
+  // diária ou no botão) e o andamento da atualização.
+  Commons.WatchedFile { id: updateFile; path: root.stateDir + "/atualizacao.json" }
+  readonly property var update: parse(updateFile.text, ({}))
+  readonly property bool updateAvailable: !!update.nova && update.nova !== update.atual && update.estado !== "atualizado"
+  property bool updating: false
+  property string updateMessage: ""
+  Process {
+    id: updater
+    command: [root.cli, "atualizar"]
+    stdout: StdioCollector { onStreamFinished: root.updateMessage = text.trim().split("\n").pop() }
+    onExited: (code) => { root.updating = false; if (code !== 0 && !root.updateMessage) root.updateMessage = strings.t("update.failed") }
+  }
+  Process {
+    id: updateCheck
+    command: [root.cli, "atualizacoes", "verificar"]
+  }
   Process {
     id: installer
     command: [root.cli, "instalar"]
     stdout: StdioCollector { onStreamFinished: { root.mapText = text.trim(); root.busy = false } }
   }
 
-  // Instala ou atualiza as partes de sistema quando o plugin chega ou muda
-  // (omarchy plugin add / update). Sem mudança, só sincroniza.
+  // Atualiza as partes de sistema quando o plugin chega ou muda (omarchy
+  // plugin add / update); sem instalação anterior, só marca o pedido de
+  // confirmação. Um processo do próprio painel, não solto: termina com ele, e
+  // o comando não espera se outra instalação já está em andamento.
+  Process {
+    id: autoInstall
+    command: [root.cli, "instalar", "--se-preciso"]
+  }
   Component.onCompleted: {
     tab = savedTab
-    Quickshell.execDetached(["sh", "-c", "'" + cli.replace(/'/g, "'\\''") + "' instalar --se-preciso >/dev/null 2>&1"])
+    autoInstall.running = true
   }
 
   Process {
@@ -125,7 +148,7 @@ Panel {
   }
   Process {
     id: checker
-    command: ["sh", "-c", "'" + root.cli.replace(/'/g, "'\\''") + "' instalar --se-preciso >/dev/null 2>&1; '" + root.cli.replace(/'/g, "'\\''") + "' verificar"]
+    command: [root.cli, "verificar", "--reparar"]
     stdout: StdioCollector { onStreamFinished: { root.mapText = text.trim(); root.busy = false } }
   }
 
@@ -146,6 +169,7 @@ Panel {
   // A aba pedida por IPC vale para a cópia que o Omarchy abrir.
   onOpenedChanged: {
     if (opened && Shared.pendingTab) { switchTab(Shared.pendingTab); Shared.pendingTab = "" }
+    if (opened && !updateCheck.running && !updating) updateCheck.running = true
   }
 
 
@@ -381,6 +405,44 @@ Panel {
                 text: root.busy ? strings.t("consent.busy") : strings.t("consent.install")
                 enabled: !root.busy
                 onClicked: { root.busy = true; installer.running = true }
+              }
+            }
+          }
+          Rectangle {
+            visible: root.updateAvailable || root.updating || root.updateMessage !== ""
+            width: column.width
+            height: visible ? updateBox.implicitHeight + Style.space(24) : 0
+            radius: Style.cornerRadius
+            color: Qt.alpha(Commons.Color.accent, 0.10)
+            border.width: 1
+            border.color: Qt.alpha(Commons.Color.accent, 0.40)
+            Column {
+              id: updateBox
+              anchors.fill: parent
+              anchors.margins: Style.space(12)
+              spacing: Style.space(8)
+              PlainLabel {
+                width: parent.width
+                text: root.updateAvailable ? strings.t("update.title").replace("%1", root.update.nova) : strings.t("update.done.title")
+                font.bold: true
+                font.pixelSize: Style.font.body
+                wrapMode: Text.Wrap
+              }
+              PlainLabel {
+                width: parent.width
+                text: root.updating ? strings.t("update.busy")
+                  : root.updateMessage !== "" ? root.updateMessage
+                  : strings.t("update.desc").replace("%1", root.update.atual || "?")
+                color: Commons.Color.muted
+                font.pixelSize: Style.font.bodySmall
+                wrapMode: Text.Wrap
+              }
+              Button {
+                visible: root.updateAvailable
+                iconText: "󰚰"
+                text: root.updating ? strings.t("update.busy") : strings.t("update.install")
+                enabled: !root.updating
+                onClicked: { root.updateMessage = ""; root.updating = true; updater.running = true }
               }
             }
           }

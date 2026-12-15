@@ -1,0 +1,349 @@
+-- Testes do módulo Hyprland (sistema/hypr/gcp-explorador.lua) com um `hl`
+-- simulado: monitores, janelas, cliques, teclas e temporizadores.
+-- Uso: lua5.4 tests/hypr_spec.lua (da raiz do repositório)
+local root = arg and arg[0]:match("^(.*)/tests/") or "."
+local failures, passed = 0, 0
+
+local function check(name, cond, detail)
+  if cond then passed = passed + 1 else failures = failures + 1; print("FALHOU: " .. name .. (detail and (" — " .. detail) or "")) end
+end
+
+local function new_world(flags, opts)
+  opts = opts or {}
+  local W = { dispatched = {}, binds = {}, events = {}, timers = {}, config = {}, keys = {}, cursor = { x = 0, y = 0 } }
+  local monitors = {
+    { id = 0, x = 0, y = 0, width = 1920, height = 1080, scale = 1, transform = 0, reserved = { top = 30, left = 0, right = 0, bottom = 0 } },
+    { id = 1, x = 1920, y = 0, width = 2560, height = 1440, scale = 1, transform = 0, reserved = { top = 30, left = 0, right = 0, bottom = 0 } },
+  }
+  local workspaces = {
+    { id = 1, addressable_name = "1", special = false, monitor = monitors[1] },
+    { id = 2, addressable_name = "2", special = false, monitor = monitors[2] },
+  }
+  monitors[1].active_workspace, monitors[2].active_workspace = workspaces[1], workspaces[2]
+  W.monitors, W.workspaces = monitors, workspaces
+  W.windows = {}
+  function W.add(address, ws, at, size, opts)
+    local w = { address = address, mapped = true, hidden = false, floating = true, pinned = false, fullscreen = 0,
+      workspace = workspaces[ws], monitor = workspaces[ws].monitor, at = { x = at[1], y = at[2] },
+      size = { x = size[1], y = size[2] }, focus_history_id = #W.windows, pid = 100 + #W.windows, tags = {} }
+    for k, v in pairs(opts or {}) do w[k] = v end
+    W.windows[#W.windows + 1] = w
+    return w
+  end
+  local function find(sel)
+    if type(sel) == "table" then return sel end
+    local addr = tostring(sel):match("^address:(.*)$") or sel
+    for _, w in ipairs(W.windows) do if w.address == addr then return w end end
+  end
+  W.find = find
+  local function set_active(w, reason)
+    if W.active == w then return end
+    W.active = w
+    -- Histórico de foco: a ativa vira 0, as outras andam uma posição.
+    for _, o in ipairs(W.windows) do if o ~= w then o.focus_history_id = o.focus_history_id + 1 end end
+    if w then w.focus_history_id = 0 end
+    for _, fn in ipairs(W.events["window.active"] or {}) do fn(w, reason) end
+  end
+  W.set_active = set_active
+
+  local dsp = { window = {} }
+  local function mk(name) return function(args) return { name = name, args = args or {} } end end
+  dsp.focus = mk("focus")
+  for _, n in ipairs({ "alter_zorder", "cycle_next", "bring_to_top", "tag", "center", "float", "resize", "move", "fullscreen" }) do
+    dsp.window[n] = mk("window." .. n)
+  end
+  W.buttons, W.execs = {}, {}
+  local hl = { dsp = dsp, plugin = {} }
+  local function make_bars()
+    return { add_button = function(spec) W.buttons[#W.buttons + 1] = spec end }
+  end
+  if not opts.titlebars_late then hl.plugin.hyprbars = make_bars() end
+  function hl.plugin.load() hl.plugin.hyprbars = hl.plugin.hyprbars or make_bars() end
+  function hl.exec_cmd(cmd) W.execs[#W.execs + 1] = cmd end
+  function hl.dispatch(d)
+    W.dispatched[#W.dispatched + 1] = d
+    if d.name == "focus" and d.args.window then set_active(find(d.args.window), 4) end
+    if d.name == "window.float" then local w = find(d.args.window); if w then w.floating = d.args.action ~= "off" end end
+    if d.name == "window.resize" then local w = find(d.args.window); if w then w.size = { x = d.args.x, y = d.args.y } end end
+    if d.name == "window.move" then local w = find(d.args.window); if w then w.at = { x = d.args.x, y = d.args.y } end end
+  end
+  function hl.config(t) for k, v in pairs(t) do W.config[k] = v end end
+  function hl.bind(key, fn, opts) W.binds[#W.binds + 1] = { key = key, fn = fn, opts = opts or {} } end
+  function hl.on(ev, fn) W.events[ev] = W.events[ev] or {}; table.insert(W.events[ev], fn) end
+  function hl.timer(fn, opts) W.timers[#W.timers + 1] = { fn = fn, timeout = opts.timeout } end
+  function hl.get_layers() return {} end
+  function hl.get_cursor_pos() return { x = W.cursor.x, y = W.cursor.y } end
+  function hl.get_active_window() return W.active end
+  function hl.get_window(sel) return find(sel) end
+  function hl.get_monitors() return monitors end
+  function hl.get_monitor_at(p)
+    for _, m in ipairs(monitors) do
+      if p.x >= m.x and p.x < m.x + m.width and p.y >= m.y and p.y < m.y + m.height then return m end
+    end
+  end
+  function hl.get_monitor_at_cursor() return hl.get_monitor_at(W.cursor) end
+  function hl.get_workspace_windows(sel)
+    local out = {}
+    for _, w in ipairs(W.windows) do if tostring(w.workspace.addressable_name) == tostring(sel) then out[#out + 1] = w end end
+    return out
+  end
+  function hl.get_config(k) if k == "general.gaps_out" then return { top = 10, left = 10, right = 10, bottom = 10 } end end
+  function hl.is_key_down(k) return W.keys[k] == true end
+  W.hl = hl
+
+  local o = { rebinds = {} }
+  function o.rebind(keys, desc, fn) o.rebinds[keys] = fn end
+  W.o = o
+
+  -- Executa os temporizadores pendentes (até `ms`, em ordem).
+  function W.run_timers(ms)
+    for _ = 1, 200 do
+      local due
+      for i, t in ipairs(W.timers) do if t.timeout <= (ms or 1) then due = i break end end
+      if not due then return end
+      local t = table.remove(W.timers, due)
+      t.fn()
+    end
+  end
+  function W.press(x, y)
+    W.cursor = { x = x, y = y }
+    for _, b in ipairs(W.binds) do if b.key == "mouse:272" and not b.opts.release then b.fn() end end
+  end
+  function W.release(x, y)
+    W.cursor = { x = x or W.cursor.x, y = y or W.cursor.y }
+    for _, b in ipairs(W.binds) do if b.key == "mouse:272" and b.opts.release then b.fn() end end
+  end
+  function W.count(name, pred)
+    local n = 0
+    for _, d in ipairs(W.dispatched) do if d.name == name and (not pred or pred(d.args)) then n = n + 1 end end
+    return n
+  end
+
+  -- Carrega o módulo com as chaves pedidas.
+  local flags_src = "return {"
+  for k, v in pairs(flags) do flags_src = flags_src .. string.format('["%s"]=%s,', k, tostring(v)) end
+  flags_src = flags_src .. "}"
+  local dir = os.tmpname(); os.remove(dir); os.execute("mkdir -p " .. dir .. "/hypr")
+  local f = assert(io.open(dir .. "/hypr/gcp-explorador-recursos.lua", "w")); f:write(flags_src); f:close()
+  local env = setmetatable({ hl = hl, o = o, os = setmetatable({ getenv = function(k)
+    if k == "XDG_CONFIG_HOME" then return dir end return os.getenv(k) end }, { __index = os }) }, { __index = _G })
+  local chunk = assert(loadfile(root .. "/sistema/hypr/gcp-explorador.lua", "t", env))
+  W.module = chunk()
+  os.execute("rm -rf " .. dir)
+  return W
+end
+
+-- 1) Modo clique: follow_mouse = 2 (o ponteiro chega às janelas sem foco).
+do
+  local W = new_world({ ["foco-clique"] = true, ["alt-tab"] = true })
+  check("click mode uses follow_mouse=2", W.config.input and W.config.input.follow_mouse == 2)
+  check("click mode keeps monitor focus on click", W.config.misc and W.config.misc.mouse_move_focuses_monitor == false)
+end
+
+-- 2) Modo passar o mouse: limiar pequeno.
+do
+  local W = new_world({ ["foco-passar"] = true, ["foco-clique"] = true })
+  check("hover uses follow_mouse=1", W.config.input.follow_mouse == 1)
+  check("hover threshold is small", W.config.input.follow_mouse_threshold <= 8)
+end
+
+-- 3) Clique em outra tela não entregue pelo Hyprland: o módulo dá o foco.
+do
+  local W = new_world({ ["foco-clique"] = true })
+  local a = W.add("a", 1, { 100, 100 }, { 800, 600 })
+  local b = W.add("b", 2, { 2100, 200 }, { 900, 700 })
+  W.set_active(a)
+  W.dispatched = {}
+  W.press(2300, 400)
+  W.run_timers(1)
+  check("cross-monitor click focuses window under cursor", W.active == b, "ativa: " .. tostring(W.active and W.active.address))
+  check("cross-monitor click raises it", W.count("window.alter_zorder", function(x) return x.window == b end) >= 1)
+end
+
+-- 3b) Pequeno movimento do ponteiro não anula o clique.
+do
+  local W = new_world({ ["foco-clique"] = true })
+  local a = W.add("a", 1, { 100, 100 }, { 800, 600 })
+  W.set_active(a)
+  W.dispatched = {}
+  W.press(300, 300)
+  W.cursor = { x = 304, y = 302 }
+  W.run_timers(1)
+  check("jittery click still raises", W.count("window.alter_zorder") >= 1)
+end
+
+-- 3c) Clique fora da janela ativa no mesmo monitor (menu do programa): nada roubado.
+do
+  local W = new_world({ ["foco-clique"] = true })
+  local a = W.add("a", 1, { 100, 100 }, { 400, 300 })
+  W.add("b", 1, { 700, 500 }, { 400, 300 })
+  W.set_active(a)
+  W.dispatched = {}
+  W.press(800, 600)
+  W.run_timers(1)
+  check("same-monitor click outside active window does not force focus", W.count("focus") == 0)
+end
+
+-- 4) Foco ao passar o mouse não ergue; foco por teclado ergue.
+do
+  local W = new_world({ ["foco-clique"] = true, ["foco-passar"] = true })
+  local a = W.add("a", 1, { 100, 100 }, { 400, 300 })
+  local b = W.add("b", 1, { 300, 200 }, { 400, 300 })
+  W.set_active(a, 2)
+  W.dispatched = {}
+  W.set_active(b, 1)
+  check("hover focus does not raise", W.count("window.alter_zorder") == 0)
+  W.set_active(a, 2)
+  check("keyboard focus raises", W.count("window.alter_zorder") >= 1)
+end
+
+-- 5) Alt+Tab: com Alt seguro, percorre; ao soltar, volta à anterior.
+do
+  local W = new_world({ ["alt-tab"] = true, ["foco-clique"] = true })
+  local a = W.add("a", 1, { 0, 40 }, { 400, 300 })
+  local b = W.add("b", 2, { 2000, 40 }, { 400, 300 })
+  local c = W.add("c", 1, { 500, 40 }, { 400, 300 })
+  W.set_active(a); W.set_active(b); W.set_active(c) -- ordem recente: c, b, a
+  W.keys.Alt_L = true
+  W.o.rebinds["ALT + TAB"]()
+  check("first Alt+Tab goes to previous window", W.active == b, W.active and W.active.address)
+  W.run_timers(200) -- Alt ainda seguro: a sequência continua
+  W.o.rebinds["ALT + TAB"]()
+  check("second Tab while holding Alt goes further back", W.active == a, W.active and W.active.address)
+  W.keys.Alt_L = false
+  W.run_timers(200)
+  W.keys.Alt_L = true
+  W.o.rebinds["ALT + TAB"]()
+  check("after releasing Alt, Alt+Tab returns to the last window", W.active == b, W.active and W.active.address)
+  W.keys.Alt_L = false
+  W.run_timers(200)
+  W.o.rebinds["ALT + SHIFT + TAB"]()
+  check("Alt+Shift+Tab goes the other way", W.active ~= nil)
+end
+
+-- 5b) Alt+Tab ignora janelas minimizadas/ocultas e de áreas não visíveis.
+do
+  local W = new_world({ ["alt-tab"] = true })
+  local a = W.add("a", 1, { 0, 40 }, { 400, 300 })
+  local hidden = W.add("h", 1, { 0, 40 }, { 400, 300 }, { hidden = true })
+  W.set_active(hidden); W.set_active(a)
+  W.o.rebinds["ALT + TAB"]()
+  check("Alt+Tab skips hidden windows", W.active == a)
+end
+
+-- 6) Encaixe nas bordas.
+do
+  local W = new_world({ ["foco-clique"] = true, ["janelas-livres"] = true })
+  local a = W.add("a", 1, { 400, 300 }, { 800, 500 })
+  W.set_active(a)
+  W.press(600, 310)        -- barra de título / topo da janela
+  W.run_timers(1)
+  a.at = { x = 50, y = 250 } -- o arraste moveu a janela
+  W.dispatched = {}
+  W.release(2, 500)        -- solta na borda esquerda
+  W.run_timers(1)
+  check("drop on left edge resizes to half width", W.count("window.resize", function(x) return x.x < 960 and x.x > 900 end) == 1)
+  check("drop on left edge moves to the left", W.count("window.move", function(x) return x.x == 10 end) == 1)
+
+  -- Desencaixar: arrastar de novo para o meio devolve o tamanho.
+  W.press(200, 300); W.run_timers(1)
+  a.at = { x = a.at.x + 300, y = a.at.y + 100 }
+  W.dispatched = {}
+  W.release(700, 600); W.run_timers(1)
+  check("dragging away restores size", W.count("window.resize", function(x) return x.x == 800 end) == 1)
+
+  -- Topo = maximizar.
+  W.press(500, 400); W.run_timers(1)
+  a.at = { x = a.at.x + 50, y = 40 }
+  W.dispatched = {}
+  W.release(900, 1); W.run_timers(1)
+  check("drop on top edge maximizes", W.count("window.fullscreen", function(x) return x.mode == "maximized" end) == 1)
+end
+
+-- 6b) Redimensionar pela borda não encaixa.
+do
+  local W = new_world({ ["foco-clique"] = true, ["janelas-livres"] = true })
+  local a = W.add("a", 1, { 400, 300 }, { 800, 500 })
+  W.set_active(a)
+  W.press(600, 310); W.run_timers(1)
+  a.at = { x = 5, y = 300 }; a.size = { x = 1195, y = 500 }
+  W.dispatched = {}
+  W.release(2, 500); W.run_timers(1)
+  check("resize ending at edge does not snap", W.count("window.resize") == 0 and W.count("window.fullscreen") == 0)
+end
+
+-- 6c) Sem a chave, nada de encaixe.
+do
+  local W = new_world({ ["foco-clique"] = true })
+  local a = W.add("a", 1, { 400, 300 }, { 800, 500 })
+  W.set_active(a)
+  W.press(600, 310); W.run_timers(1)
+  a.at = { x = 50, y = 250 }
+  W.dispatched = {}
+  W.release(2, 500); W.run_timers(1)
+  check("no snapping when feature is off", W.count("window.resize") == 0)
+end
+
+-- 7) Área flutuante não vira lado a lado.
+do
+  local W = new_world({ ["foco-clique"] = true, ["janelas-livres"] = true })
+  local a = W.add("a", 1, { 400, 300 }, { 800, 500 }, { tags = { "omarchy-floating-workspace" } })
+  W.set_active(a)
+  a.floating = false
+  W.dispatched = {}
+  for _, fn in ipairs(W.events["window.update_state"]) do fn(a, { float = false }) end
+  check("tiling on floating workspace is undone", W.count("window.float", function(x) return x.action == "on" end) == 1)
+  check("window goes back to its place", W.count("window.move", function(x) return x.x == 400 and x.y == 300 end) == 1)
+
+  -- Omarchy tirou a marca (a área passou a Mosaico/Rolagem): respeitado.
+  local b = W.add("b", 1, { 0, 40 }, { 300, 300 })
+  b.floating = false
+  W.dispatched = {}
+  for _, fn in ipairs(W.events["window.update_state"]) do fn(b, { float = false }) end
+  check("tiling by Omarchy's workspace mode is respected", W.count("window.float") == 0)
+
+  -- Super+T numa área flutuante: abre os layouts.
+  a.floating = true
+  W.set_active(a)
+  W.execs = {}
+  W.dispatched = {}
+  W.o.rebinds["SUPER + T"]()
+  check("Super+T on floating workspace opens snap layouts", W.execs[1] == "gcp-explorador encaixe-menu a", tostring(W.execs[1]))
+  check("Super+T on floating workspace does not tile", W.count("window.float") == 0)
+  -- Em área lado a lado: alterna como sempre.
+  W.set_active(b)
+  W.dispatched = {}
+  W.o.rebinds["SUPER + T"]()
+  check("Super+T elsewhere toggles floating", W.count("window.float", function(x) return x.action == "toggle" end) == 1)
+end
+
+-- 7b) O botão de lado a lado da barra de título vira o de layouts.
+do
+  local W = new_world({ ["janelas-livres"] = true, ["foco-clique"] = true }, { titlebars_late = true })
+  -- O Omarchy carrega o plugin e registra os botões depois do módulo.
+  W.hl.plugin.load("/usr/lib/omarchy-hyprland-titlebars/titlebars.so")
+  W.hl.plugin.hyprbars.add_button({ icon = "×", shape = "close", action = "close" })
+  W.hl.plugin.hyprbars.add_button({ icon = "◫", shape = "tile", action = "omarchy-hyprland-window-tile %WINDOW%" })
+  local tile = W.buttons[2]
+  check("close button untouched", W.buttons[1].shape == "close")
+  check("tile button replaced by layouts", tile and tile.shape == "layouts" and tile.action == "gcp-explorador encaixe-menu %WINDOW%",
+    tile and (tile.shape .. " " .. tile.action))
+end
+
+-- 7c) Sem a chave, o botão de lado a lado fica.
+do
+  local W = new_world({ ["foco-clique"] = true }, { titlebars_late = true })
+  W.hl.plugin.load("x")
+  W.hl.plugin.hyprbars.add_button({ icon = "◫", shape = "tile", action = "omarchy-hyprland-window-tile %WINDOW%" })
+  check("feature off keeps tile button", W.buttons[1].shape == "tile")
+end
+
+-- 8) Nenhuma chave: nada de binds de mouse, Alt+Tab padrão.
+do
+  local W = new_world({})
+  check("no flags: no mouse binds", #W.binds == 0)
+  check("no flags: default Alt+Tab", W.o.rebinds["ALT + TAB"] ~= nil)
+end
+
+print(string.format("%d testes, %d falhas", passed + failures, failures))
+os.exit(failures == 0 and 0 or 1)

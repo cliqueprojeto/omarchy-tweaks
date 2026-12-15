@@ -8,4 +8,11 @@ GERAR="$HOME/.local/lib/gcp-folio/gerar-ui.py"
 if [[ -z ${GCP_FOLIO_ORIGINAL:-} && -f $LIB && -f $GERAR ]] && dir=$(python3 -I "$GERAR" 2>/dev/null) && [[ -n $dir ]]; then
   export GCP_FOLIO_UI_DIR="$dir" LD_PRELOAD="$LIB${LD_PRELOAD:+:$LD_PRELOAD}"
 fi
+# Ações rápidas de programas instalados desde a última abertura (só refaz o
+# plugin quando algo mudou; desligado no Omarchy Tweaks, nada acontece).
+ACOES="$HOME/.local/lib/gcp-explorador/acoes-rapidas"
+EF="${XDG_STATE_HOME:-$HOME/.local/state}/omarchy-tweaks/efetivo.json"
+if [[ -x $ACOES ]] && grep -q '"acoes-rapidas": true' "$EF" 2>/dev/null; then
+  timeout 10 "$ACOES" gerar --quieto >/dev/null 2>&1
+fi
 exec "$REAL" "$@"

@@ -4,7 +4,7 @@
 
 <p align="center">
   <img alt="Omarchy 4.6+" src="https://img.shields.io/badge/Omarchy-4.6%2B-8BDBFA?style=flat-square&labelColor=102942">
-  <img alt="Version" src="https://img.shields.io/badge/version-1.7.2-8BDBFA?style=flat-square&labelColor=102942">
+  <img alt="Version" src="https://img.shields.io/badge/version-1.8.0-8BDBFA?style=flat-square&labelColor=102942">
   <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-8BDBFA?style=flat-square&labelColor=102942">
   <img alt="Languages" src="https://img.shields.io/badge/i18n-EN%20%C2%B7%20PT-8BDBFA?style=flat-square&labelColor=102942">
 </p>
@@ -42,11 +42,14 @@ Developed by **[Bruno Albertini](https://github.com/cliqueprojeto/)**.
   - browser-style tabs that you can drag to reorder or tear off into a new window;
   - folder colors and custom folder icons;
   - draggable dividers and configurable list columns;
-  - quick permissions, and a "hide extensions" button.
+  - quick permissions, and a "hide extensions" button;
+  - the right-click menu shows the quick actions of your installed apps, with their icons.
 - **Windows that behave:**
   - a click anywhere on a window, on any monitor, focuses it and brings it to the front;
   - focus stays where you click; focus-follows-mouse is optional;
-  - Alt+Tab and Super+Tab switch by recent use across the workspaces visible on your monitors.
+  - Alt+Tab and Super+Tab switch by recent use across the workspaces visible on your monitors;
+  - floating workspaces work like other desktops: windows never turn into tiles, edge dragging snaps them to a half, a quarter or full screen, and snap layouts like on Windows 11 keep them floating.
+- **Updates inside the app:** a notification when a new version is out, and one click in the panel to update, without reinstalling.
 - **Dock:** window counters on each icon, and live previews when you rest the mouse on it.
 - **Window wall:** every open window, on every monitor (minimized ones too), with live previews, in the *Open windows* tab.
 - **Color studio:**
@@ -92,16 +95,18 @@ click opens *Open windows*. Every row below is a switch in the **Features** tab.
 | <img src="assets/readme/ic-ocultar-extensoes.png" width="30" alt=""> | **Hide extensions button** | A `.ext` button hides extensions from names, including in the *Save* field. The extension is added back when you save, so the file keeps its type. |
 | <img src="assets/readme/ic-permissoes.png" width="30" alt=""> | **Quick permissions** | Right-click › *Permissions…*: Owner, Group and Others with Read/Write/Execute, quick presets, and **Remove**. Adds Permissions and Owner columns to the list view. |
 | <img src="assets/readme/ic-colunas.png" width="30" alt=""> | **Columns and sorting** | In list view, add, remove, reorder and sort columns (Type, Created, Modified…). The layout applies to every window. |
+| <img src="assets/readme/ic-acoes-rapidas.png" width="30" alt=""> | **Quick actions in Files** | Right-click files to see the quick actions your installed apps provide, straight in the menu with their icons, not hidden in a submenu. It reads KDE/Dolphin service menus, Nemo actions, file-manager actions, Thunar custom actions and Nautilus/Nemo/Caja scripts, and only shows actions that fit the selected file types. |
 | <img src="assets/readme/ic-lixeira.png" width="30" alt=""> | **Mounted drives** | On drives without a trash (cloud drives mounted with FUSE, network shares), *Delete* asks once and deletes for good instead of failing with "couldn't move to the trash". *Delete Permanently…* is always in the menu. |
 
 <p><img src="assets/readme/h-janelas.png" height="38" alt="Windows"></p>
 
 | | Feature | What it does |
 |:-:|---|---|
-| <img src="assets/readme/ic-foco-clique.png" width="30" alt=""> | **Click brings window to front** | Click anywhere on a window, on any monitor, and it takes focus and comes to the front at once, keeping its size and state. Focus stays put while the mouse just passes by. |
+| <img src="assets/readme/ic-foco-clique.png" width="30" alt=""> | **Click brings window to front** | Click anywhere on a window, on any monitor, and it takes focus and comes to the front at once, keeping its size and state. The mouse still reaches windows behind (scrolling, hover), so no window ever looks frozen, and focus stays put while the mouse just passes by. |
 | <img src="assets/readme/ic-foco-passar.png" width="30" alt=""> | **Focus follows the mouse** | Optional: focus follows the mouse (with reduced sensitivity) instead of clicks. Off by default. |
-| <img src="assets/readme/ic-alt-tab.png" width="30" alt=""> | **Alt+Tab by recent use** | One press goes back to the most recently used window on a visible workspace. Repeated presses cycle across monitors, and clicking a window starts a fresh sequence. |
+| <img src="assets/readme/ic-alt-tab.png" width="30" alt=""> | **Alt+Tab by recent use** | Hold Alt and press Tab to go through windows by recent use, on the workspaces visible on every monitor; release Alt to pick. A single press goes back to the previous window, and clicking a window starts a fresh sequence. |
 | <img src="assets/readme/ic-alt-tab-mac.png" width="30" alt=""> | **⌘+Tab, like on a Mac** | Super+Tab does what Alt+Tab does. Workspaces stay on Super+1…9. |
+| <img src="assets/readme/ic-janelas-livres.png" width="30" alt=""> | **Free floating windows** | On a workspace in floating mode, windows stay floating: they never fall back to scrolling or tiling. Drag a window to the left or right edge to fill half of the screen, to a corner for a quarter, or to the top to maximize; drag it away and it gets its size back. The tile button on the titlebar (and **Super+T**) opens **snap layouts** like on Windows 11: halves, thirds, quarters and more, with an animation, and the window stays floating. |
 | <img src="assets/readme/ic-wall-janelas.png" width="30" alt=""> | **Window wall in the plugin** | The *Open windows* tab shows every window on every monitor, minimized ones too, with live previews and × to close. |
 
 <p><img src="assets/readme/h-dock.png" height="38" alt="Dock"></p>
@@ -123,6 +128,12 @@ click opens *Open windows*. Every row below is a switch in the **Features** tab.
 | | Feature | What it does |
 |:-:|---|---|
 | <img src="assets/readme/ic-estudio-cores.png" width="30" alt=""> | **Color studio** | The *Colors* tab has these tools: **Pick from screen** (hyprpicker), an SV box with hue and alpha sliders, a HEX field, one-click copy in HEX, RGB, HSL, HSV, OKLCH and QML, white and black text contrast with WCAG grades, palettes computed in OKLCH (complementary, analogous, triadic, tetradic, split complementary, monochromatic, shades, interface), and named saved colors with a recent history. |
+
+<p><img src="assets/readme/h-plugin.png" height="38" alt="Plugin"></p>
+
+| | Feature | What it does |
+|:-:|---|---|
+| <img src="assets/readme/ic-atualizacoes.png" width="30" alt=""> | **Notify about updates** | Once a day, checks GitHub for a new version and shows a notification. The panel then shows an **Update** button: the new version is downloaded, its checksum verified and applied in place, without uninstalling. Turn this off and nothing is checked. |
 
 <a id="install"></a>
 <p><img src="assets/readme/h-instalar.png" height="44" alt="Install"></p>
@@ -156,7 +167,7 @@ After installing, close every Files window and open Files again so the file mana
 <a id="update-and-remove"></a>
 <p><img src="assets/readme/h-atualizar.png" height="44" alt="Update and remove"></p>
 
-- **Update:** `omarchy plugin update albertini.omarchy-tweaks`, or run a newer installer.
+- **Update:** when a new version is out you get a notification; open the panel and press **Update**. It works for both kinds of install (plugin marketplace and installer) and keeps your settings. From a terminal: `gcp-explorador atualizar`, or `omarchy plugin update albertini.omarchy-tweaks`.
 - **Turn off:** *Setup › Plugins* › Omarchy Tweaks. Every feature switches off at once, and Hyprland, Files and the bar go back to their defaults.
 - **Remove:** *Setup › Plugins* › Remove, or `bash omarchy-tweaks-<version>-instalador.run --remover`.
   - Removing takes out every integration listed below.
@@ -175,6 +186,8 @@ the first time, under `~/.local/state/omarchy-tweaks/backups/`.
 | `~/.local/lib/gcp-folio/` and `~/.config/omarchy/gcp-folio/bin/folio` | A small helper library built from source on your machine, plus a launcher | The Files tweaks. If Files changes in a way the tweaks don't fit, the original Files opens instead. |
 | `~/.local/lib/gcp-explorador/`, `~/.local/bin/gcp-explorador` | Command-line helper | Applies the switches |
 | `~/.config/systemd/user/gcp-explorador.{path,service}` | User unit | Follows enable, disable and remove of the plugin |
+| `~/.config/systemd/user/gcp-explorador-atualizacoes.{timer,service}` | Daily user timer | Checks for a new version (only with *Notify about updates* on) |
+| `~/.local/share/folio/plugins/omarchy-tweaks-acoes/` | A Folio plugin, generated | The quick actions of your installed apps in the Files menu |
 | `~/.local/share/applications/omarchy-tweaks.desktop` and the icon | Launcher entry | *Omarchy Tweaks* in the app launcher |
 | `~/.config/omarchy/extensions/omarchy-menu.jsonc` | One menu entry | *Setup › Omarchy Tweaks* |
 | `~/.config/gtk-3.0/` and `~/.config/gtk-4.0/`: `omarchy-tweaks.css`, one `@import` line in `gtk.css`, `settings.ini` | GTK theme generated from your Omarchy theme | Dialogs in your theme. Switching it off removes the `@import` line and the generated CSS. |
@@ -182,9 +195,9 @@ the first time, under `~/.local/state/omarchy-tweaks/backups/`.
 | `~/.config/omarchy/hooks/theme-set.d/40-omarchy-tweaks-gtk` | Theme hook | Regenerates the GTK colors when you switch Omarchy themes |
 
 **Privacy and safety:**
-- It makes no network requests.
+- The only network request is the update check: once a day it asks GitHub for the latest version of this plugin. Nothing about you or your files is sent, and turning off *Notify about updates* stops it.
+- Updates are installed only when you press **Update**, from this repository's releases, after their SHA-256 checksum is verified.
 - It doesn't use `sudo`.
-- It doesn't download or run remote code.
 - It doesn't read your files beyond what Files shows.
 
 <a id="requirements"></a>
@@ -208,6 +221,9 @@ omarchy-shell omarchy-tweaks recursos|janelas|cores   # open on a given tab
 gcp-explorador estado                                 # list every feature and its state
 gcp-explorador definir foco-passar off                # switch a feature from the terminal
 gcp-explorador verificar                              # check the installation
+gcp-explorador atualizacoes verificar --forcar        # look for a new version now
+gcp-explorador atualizar                              # install the new version
+~/.local/lib/gcp-explorador/acoes-rapidas listar      # list the quick actions found
 ```
 
 <a id="limits-and-notes"></a>

@@ -1,0 +1,696 @@
+#!/usr/bin/env -S python3 -I
+"""Omarchy Tweaks: ações rápidas no menu do botão direito do Files (Folio).
+
+Programas instalados que oferecem ações rápidas para gerenciadores de arquivos
+(no Dolphin, no Nemo, no Nautilus, no Thunar, no Caja) passam a aparecer direto
+no menu do botão direito do Files, cada uma com o próprio ícone, sem submenu
+"Scripts". Fontes lidas, nas pastas do usuário e do sistema:
+
+  * menus de serviço do KDE/Dolphin   kio/servicemenus/*.desktop (e kservices5/6)
+  * ações do Nemo                      nemo/actions/*.nemo_action
+  * file-manager-actions (Caja, Nautilus-actions)   file-manager/actions/*.desktop
+  * ações personalizadas do Thunar     ~/.config/Thunar/uca.xml
+  * scripts do Nautilus, Nemo e Caja   nautilus/scripts, nemo/scripts, caja/scripts
+
+O resultado é um plugin do próprio Folio (~/.local/share/folio/plugins/
+omarchy-tweaks-acoes): o Folio decide em que arquivos cada ação aparece (pelos
+tipos) e roda o comando sem shell, com os arquivos escolhidos como argumentos.
+Este mesmo arquivo, copiado para lá como `executar`, monta e roda o comando de
+cada ação.
+
+Uso:
+  acoes-rapidas gerar [--quieto] [--forcar]   (re)gera o plugin se algo mudou
+  acoes-rapidas listar                         mostra as ações encontradas
+  acoes-rapidas remover                        retira o plugin do Folio
+  executar <id> <arquivos...>                  (chamado pelo Folio)
+"""
+import configparser
+import hashlib
+import json
+import os
+import re
+import shlex
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import xml.etree.ElementTree as ET
+from pathlib import Path
+from urllib.parse import quote
+
+PLUGIN_ID = "omarchy-tweaks-acoes"
+HOME = Path.home()
+
+
+def xdg(var, default):
+    value = os.environ.get(var, "")
+    return Path(value) if value.startswith("/") else default
+
+
+DATA_HOME = xdg("XDG_DATA_HOME", HOME / ".local/share")
+CONFIG_HOME = xdg("XDG_CONFIG_HOME", HOME / ".config")
+DATA_DIRS = [Path(p) for p in (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":") if p.startswith("/")]
+PLUGIN_DIR = DATA_HOME / "folio/plugins" / PLUGIN_ID
+MAX_ACTIONS = 60
+
+
+def data_dirs():
+    seen, out = set(), []
+    for d in [DATA_HOME] + DATA_DIRS:
+        if str(d) not in seen:
+            seen.add(str(d))
+            out.append(d)
+    return out
+
+
+# --- Tipos -----------------------------------------------------------------
+
+_globs = None
+
+
+def ext_types(ext):
+    """Tipos MIME de uma extensão, pela base do shared-mime-info."""
+    global _globs
+    if _globs is None:
+        _globs = {}
+        for d in data_dirs():
+            f = d / "mime/globs2"
+            if not f.is_file():
+                continue
+            for line in f.read_text(encoding="utf-8", errors="replace").splitlines():
+                parts = line.split(":")
+                if len(parts) >= 3 and parts[2].startswith("*.") and "*" not in parts[2][2:]:
+                    _globs.setdefault(parts[2][2:].lower(), []).append(parts[1])
+    found = _globs.get(ext.lower().lstrip("."))
+    if found:
+        return sorted(set(found))
+    import mimetypes
+    guess = mimetypes.guess_type("x." + ext)[0]
+    return [guess] if guess else []
+
+
+def norm_types(values):
+    """MimeType= do KDE e afins → (tipos para o Folio, só arquivos?)."""
+    types, files_only = [], False
+    for v in values:
+        v = v.strip()
+        if not v:
+            continue
+        if v in ("all/all", "*", "*/*", "application/octet-stream"):
+            return [], False
+        if v == "all/allfiles":
+            files_only = True
+            continue
+        if v in ("inode/directory", "inode/*"):
+            types.append("inode/directory")
+            continue
+        if re.match(r"^[\w.+-]+/[\w.+*-]+$", v):
+            types.append(v)
+    if files_only and not types:
+        return [], True
+    return sorted(set(types)), files_only and "inode/directory" not in types
+
+
+def split_list(value):
+    return [p for p in re.split(r"[;,]", value or "") if p.strip()]
+
+
+# --- Leitura dos arquivos .desktop -----------------------------------------
+
+def read_desktop(path):
+    parser = configparser.RawConfigParser(strict=False, interpolation=None, delimiters=("=",))
+    parser.optionxform = str
+    try:
+        parser.read(path, encoding="utf-8")
+    except (configparser.Error, UnicodeDecodeError, OSError):
+        return None
+    return parser
+
+
+def localized(section, key):
+    """{"": nome padrão, "pt_BR": ..., ...}"""
+    out = {}
+    for k, v in section.items():
+        if k == key:
+            out[""] = v
+        else:
+            m = re.match(re.escape(key) + r"\[([A-Za-z_@.]+)\]$", k)
+            if m:
+                out[m.group(1)] = v
+    return out
+
+
+def truthy(value):
+    return str(value).strip().lower() in ("true", "1", "yes")
+
+
+def files_in(subdir, pattern):
+    """Arquivos de <dados>/<subdir>, o do usuário vencendo o do sistema."""
+    by_name = {}
+    for d in reversed(data_dirs()):
+        folder = d / subdir
+        if folder.is_dir():
+            for f in sorted(folder.glob(pattern)):
+                by_name[f.name] = f
+    return list(by_name.values())
+
+
+def action(source, key, names, icon, run, types=(), files=False, single=False, terminal=False, workdir=None):
+    names = {k: v.replace("&", "").strip() for k, v in names.items() if v and v.strip()}
+    if not names.get("") or not run:
+        return None
+    return {"source": str(source), "key": key, "names": names, "icon": icon or "", "run": run,
+            "types": list(types), "files": bool(files), "single": bool(single), "terminal": bool(terminal),
+            "workdir": workdir}
+
+
+def kde_servicemenus():
+    out = []
+    subdirs = ["kio/servicemenus", "kservices6/ServiceMenus", "kservices5/ServiceMenus", "konqueror/servicemenus"]
+    seen = set()
+    for sub in subdirs:
+        for path in files_in(sub, "*.desktop"):
+            if path.name in seen:
+                continue
+            seen.add(path.name)
+            d = read_desktop(path)
+            if not d or not d.has_section("Desktop Entry"):
+                continue
+            entry = d["Desktop Entry"]
+            if truthy(entry.get("Hidden", "")) or entry.get("Type", "Service") not in ("Service", ""):
+                continue
+            # Ações só para o Dolphin em certos protocolos (trash:/, remote:/) ficam de fora.
+            protocols = split_list(entry.get("X-KDE-Protocols", ""))
+            if protocols and "file" not in protocols:
+                continue
+            types, files_only = norm_types(split_list(entry.get("MimeType", "") or entry.get("X-KDE-ServiceTypes", "")))
+            required = entry.get("X-KDE-RequiredNumberOfUrls", "")
+            single = required.strip() == "1" or entry.get("X-KDE-MaxNumberOfUrls", "").strip() == "1"
+            for key in split_list(entry.get("Actions", "")):
+                key = key.strip()
+                if key == "_SEPARATOR_":
+                    continue
+                sec = "Desktop Action " + key
+                if not d.has_section(sec):
+                    continue
+                a = d[sec]
+                run = {"kind": "exec", "exec": a.get("Exec", ""), "base": str(path.parent)}
+                found = action(path, key, localized(a, "Name"), a.get("Icon", entry.get("Icon", "")), run,
+                               types, files_only, single, truthy(a.get("Terminal", "")))
+                if found:
+                    out.append(found)
+    return out
+
+
+def nemo_actions():
+    out = []
+    for path in files_in("nemo/actions", "*.nemo_action"):
+        d = read_desktop(path)
+        if not d or not d.has_section("Nemo Action"):
+            continue
+        a = d["Nemo Action"]
+        if a.get("Active", "true").strip().lower() == "false":
+            continue
+        selection = a.get("Selection", "any").strip().lower()
+        if selection in ("none",):
+            continue
+        exts = [e.strip().lower() for e in split_list(a.get("Extensions", ""))]
+        mimes = split_list(a.get("Mimetypes", ""))
+        types, files = [], False
+        if "any" in exts or (not exts and not mimes):
+            types = []
+        else:
+            for e in exts:
+                if e == "dir":
+                    types.append("inode/directory")
+                elif e == "nodirs":
+                    files = True
+                else:
+                    types += ext_types(e)
+            t2, f2 = norm_types(mimes)
+            types += t2
+            files = files or f2
+        exec_line = a.get("Exec", "")
+        m = re.match(r"^<(.*)>$", exec_line.strip())
+        if m:
+            exec_line = m.group(1)
+            first, _, rest = exec_line.partition(" ")
+            exec_line = shlex.quote(str(path.parent / first)) + (" " + rest if rest else "")
+        names = localized(a, "Name")
+        names = {k: v.replace("%N", "").replace("%f", "").strip() for k, v in names.items()}
+        run = {"kind": "nemo", "exec": exec_line, "base": str(path.parent)}
+        found = action(path, path.stem, names, a.get("Icon-Name", ""), run, sorted(set(types)), files,
+                       selection == "s", truthy(a.get("Terminal", "")))
+        if found:
+            out.append(found)
+    return out
+
+
+def fma_actions():
+    out = []
+    for path in files_in("file-manager/actions", "*.desktop"):
+        d = read_desktop(path)
+        if not d or not d.has_section("Desktop Entry"):
+            continue
+        e = d["Desktop Entry"]
+        if e.get("Type", "Action") != "Action" or e.get("Enabled", "true").strip().lower() == "false" or truthy(e.get("Hidden", "")):
+            continue
+        profiles = split_list(e.get("Profiles", ""))
+        if not profiles:
+            continue
+        sec = "X-Action-Profile " + profiles[0].strip()
+        if not d.has_section(sec):
+            continue
+        p = d[sec]
+        types, files = norm_types(split_list(p.get("MimeTypes", "")))
+        count = p.get("SelectionCount", "").strip()
+        run = {"kind": "exec", "exec": p.get("Exec", ""), "base": str(path.parent)}
+        found = action(path, profiles[0], localized(e, "Name"), e.get("Icon", ""), run, types, files,
+                       count in ("=1", "1"), False, p.get("Path") or None)
+        if found:
+            out.append(found)
+    return out
+
+
+THUNAR_KINDS = {"directories": "inode/directory", "audio-files": "audio/*", "image-files": "image/*",
+                "text-files": "text/*", "video-files": "video/*"}
+
+
+def thunar_actions():
+    path = CONFIG_HOME / "Thunar/uca.xml"
+    if not path.is_file():
+        return []
+    try:
+        root = ET.parse(path).getroot()
+    except (ET.ParseError, OSError):
+        return []
+    out = []
+    for i, node in enumerate(root.findall("action")):
+        names = {"": (node.findtext("name") or "").strip()}
+        command = (node.findtext("command") or "").strip()
+        if not command:
+            continue
+        kinds = [c.tag for c in node if c.tag in THUNAR_KINDS or c.tag == "other-files"]
+        types = []
+        if "other-files" not in kinds:
+            types = [THUNAR_KINDS[k] for k in kinds]
+            for pattern in (node.findtext("patterns") or "*").split(";"):
+                pattern = pattern.strip()
+                if pattern and pattern != "*" and re.match(r"^\*\.[\w+-]+$", pattern):
+                    types += ext_types(pattern[2:])
+        files = "directories" not in kinds and bool(kinds)
+        run = {"kind": "thunar", "exec": command}
+        found = action(path, node.findtext("unique-id") or str(i), names, (node.findtext("icon") or "").strip(),
+                       run, sorted(set(types)), files, False, False)
+        if found:
+            out.append(found)
+    return out
+
+
+def script_actions():
+    out = []
+    folders = [DATA_HOME / "nautilus/scripts", DATA_HOME / "nemo/scripts", CONFIG_HOME / "caja/scripts"]
+    for folder in folders:
+        if not folder.is_dir():
+            continue
+        for path in sorted(folder.iterdir()):
+            try:
+                st = path.stat()
+            except OSError:
+                continue
+            if not stat.S_ISREG(st.st_mode) or not os.access(path, os.X_OK) or path.name.startswith("."):
+                continue
+            names = {"": re.sub(r"\.(sh|py|pl|rb)$", "", path.name).replace("_", " ")}
+            run = {"kind": "script", "exec": str(path)}
+            found = action(path, path.name, names, "", run)
+            if found:
+                out.append(found)
+    return out
+
+
+def all_actions():
+    found = []
+    for reader in (kde_servicemenus, nemo_actions, fma_actions, thunar_actions, script_actions):
+        try:
+            found += reader()
+        except Exception as e:  # um leitor com problema não derruba os outros
+            print(f"acoes-rapidas: {reader.__name__}: {e}", file=sys.stderr)
+    # Duplicadas (o mesmo programa registrado para dois gerenciadores).
+    unique, seen = [], set()
+    for a in found:
+        sig = (a["names"][""].lower(), a["run"].get("exec", ""))
+        if sig in seen:
+            continue
+        seen.add(sig)
+        a["id"] = "a" + hashlib.sha1((a["source"] + "\0" + a["key"]).encode()).hexdigest()[:12]
+        unique.append(a)
+    return unique[:MAX_ACTIONS]
+
+
+# --- Ícones ----------------------------------------------------------------
+
+def icon_theme():
+    for f in (CONFIG_HOME / "gtk-4.0/settings.ini", CONFIG_HOME / "gtk-3.0/settings.ini"):
+        try:
+            m = re.search(r"^\s*gtk-icon-theme-name\s*=\s*(.+?)\s*$", f.read_text(encoding="utf-8"), re.M)
+        except OSError:
+            continue
+        if m:
+            return m.group(1).strip("\"'")
+    return ""
+
+
+def theme_inherits(root, theme):
+    index = root / theme / "index.theme"
+    try:
+        m = re.search(r"^Inherits\s*=\s*(.+)$", index.read_text(encoding="utf-8", errors="replace"), re.M)
+    except OSError:
+        return []
+    return [t.strip() for t in m.group(1).split(",")] if m else []
+
+
+ICON_SIZES = ["scalable", "symbolic", "48x48", "32x32", "24x24", "64x64", "22x22", "16x16", "96x96", "128x128",
+              "256x256", "48", "32", "24", "64", "22", "16"]
+ICON_CATS = ["apps", "actions", "mimetypes", "places", "devices", "status", "categories", "emblems"]
+
+
+def find_icon(name):
+    if not name:
+        return ""
+    if name.startswith("/"):
+        return name if os.path.isfile(name) else ""
+    if "/" in name:
+        return ""
+    roots = [HOME / ".icons"] + [d / "icons" for d in data_dirs()]
+    themes = []
+    for t in [icon_theme(), "breeze", "breeze-dark", "Adwaita", "hicolor"]:
+        if t and t not in themes:
+            themes.append(t)
+            for root in roots:
+                for parent in theme_inherits(root, t):
+                    if parent not in themes:
+                        themes.append(parent)
+    for theme in themes:
+        for root in roots:
+            base = root / theme
+            if not base.is_dir():
+                continue
+            for size in ICON_SIZES:
+                for cat in ICON_CATS:
+                    for ext in ("svg", "png"):
+                        for f in (base / size / cat / f"{name}.{ext}", base / cat / size / f"{name}.{ext}"):
+                            if f.is_file():
+                                return str(f)
+    for d in data_dirs():
+        for ext in ("svg", "png"):
+            f = d / "pixmaps" / f"{name}.{ext}"
+            if f.is_file():
+                return str(f)
+    return ""
+
+
+# --- Plugin do Folio -------------------------------------------------------
+
+def folio_lang(key):
+    """pt_BR.UTF-8@x → pt-BR (os códigos de idioma do Omarchy)."""
+    key = re.split(r"[.@]", key)[0]
+    lang, _, region = key.partition("_")
+    return f"{lang}-{region}" if region else lang
+
+
+def build(actions):
+    manifest = {"folio": 1, "actions": []}
+    table, icons, catalogs = {}, {}, {}
+    for a in actions:
+        label = a["names"][""]
+        # Sem "detach": o executar volta na hora (os programas ficam numa sessão
+        # própria) e um erro aparece na barra de status do Files.
+        entry = {"id": a["id"], "label": label, "command": ["./executar", a["id"]]}
+        if a["types"]:
+            entry["types"] = a["types"]
+        if a["files"]:
+            entry["files"] = True
+        if a["single"]:
+            entry["single"] = True
+        manifest["actions"].append(entry)
+        table[a["id"]] = {"run": a["run"], "terminal": a["terminal"], "workdir": a["workdir"], "label": label,
+                          "icon": a["icon"]}
+        icon = find_icon(a["icon"])
+        if icon:
+            icons[a["id"]] = icon
+        for key, text in a["names"].items():
+            if key:
+                catalogs.setdefault(folio_lang(key), {})[label] = text
+    return manifest, table, icons, catalogs
+
+
+def signature():
+    h = hashlib.sha256()
+    h.update(Path(__file__).read_bytes())
+    h.update(icon_theme().encode())
+    sources = []
+    for sub in ("kio/servicemenus", "kservices6/ServiceMenus", "kservices5/ServiceMenus", "konqueror/servicemenus",
+                "nemo/actions", "file-manager/actions"):
+        for d in data_dirs():
+            sources.append(d / sub)
+    sources += [CONFIG_HOME / "Thunar/uca.xml", DATA_HOME / "nautilus/scripts", DATA_HOME / "nemo/scripts",
+                CONFIG_HOME / "caja/scripts"]
+    for src in sources:
+        try:
+            st = src.stat()
+        except OSError:
+            continue
+        h.update(f"{src}:{st.st_mtime_ns}:{st.st_size}".encode())
+        if src.is_dir():
+            for f in sorted(src.iterdir()):
+                try:
+                    fs = f.stat()
+                except OSError:
+                    continue
+                h.update(f"{f.name}:{fs.st_mtime_ns}:{fs.st_size}:{fs.st_mode}".encode())
+    return h.hexdigest()
+
+
+def write_json(path, data):
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    os.chmod(path, 0o644)
+
+
+def cmd_gerar(args):
+    quiet = "--quieto" in args
+    sig = signature()
+    sig_file = PLUGIN_DIR / ".assinatura"
+    if "--forcar" not in args and sig_file.is_file() and sig_file.read_text().strip() == sig:
+        return 0
+    actions = all_actions()
+    if not actions:
+        cmd_remover([])
+        if not quiet:
+            print("Nenhuma ação rápida instalada.")
+        return 0
+    manifest, table, icons, catalogs = build(actions)
+    parent = PLUGIN_DIR.parent
+    parent.mkdir(parents=True, exist_ok=True)
+    # O Folio só confia numa pasta de plugin do próprio usuário e que só ele
+    # pode gravar; tudo é montado ao lado e trocado de uma vez.
+    tmp = Path(tempfile.mkdtemp(prefix="." + PLUGIN_ID + "-", dir=parent))
+    try:
+        os.chmod(tmp, 0o755)
+        write_json(tmp / "manifest.json", manifest)
+        write_json(tmp / "acoes.json", table)
+        write_json(tmp / "icones.json", icons)
+        if catalogs:
+            (tmp / "i18n").mkdir(mode=0o755)
+            os.chmod(tmp / "i18n", 0o755)
+            for lang, catalog in catalogs.items():
+                if re.match(r"^[a-z]{2,3}(-[A-Za-z0-9]+)?$", lang):
+                    write_json(tmp / "i18n" / f"{lang}.json", catalog)
+        shutil.copyfile(Path(__file__).resolve(), tmp / "executar")
+        os.chmod(tmp / "executar", 0o755)
+        (tmp / ".assinatura").write_text(sig + "\n")
+        old = None
+        if PLUGIN_DIR.exists() or PLUGIN_DIR.is_symlink():
+            old = parent / f".{PLUGIN_ID}-antigo-{os.getpid()}"
+            os.rename(PLUGIN_DIR, old)
+        os.rename(tmp, PLUGIN_DIR)
+        if old:
+            shutil.rmtree(old, ignore_errors=True) if not old.is_symlink() else old.unlink()
+    finally:
+        if tmp.exists():
+            shutil.rmtree(tmp, ignore_errors=True)
+    if not quiet:
+        print(f"{len(actions)} ações rápidas no Files ({len(icons)} com ícone). Aperte F5 no Files ou abra de novo.")
+    return 0
+
+
+def cmd_listar(_args):
+    for a in all_actions():
+        icon = find_icon(a["icon"])
+        kind = a["run"]["kind"]
+        types = ", ".join(a["types"]) or "todos"
+        print(f"{a['names']['']}  [{kind}]  tipos: {types}{'  (só arquivos)' if a['files'] else ''}"
+              f"{'  (um item)' if a['single'] else ''}\n    ícone: {icon or '—'}\n    fonte: {a['source']}")
+    return 0
+
+
+def cmd_remover(_args):
+    if PLUGIN_DIR.is_symlink():
+        PLUGIN_DIR.unlink()
+    elif PLUGIN_DIR.exists():
+        shutil.rmtree(PLUGIN_DIR)
+    return 0
+
+
+# --- Execução (chamada pelo Folio) ----------------------------------------
+
+def uri(path):
+    return "file://" + quote(os.path.abspath(path))
+
+
+def expand_exec(line, paths, kind, info):
+    """Códigos de campo da especificação Desktop Entry (e os do Nemo).
+
+    Devolve uma lista de comandos (um por arquivo quando o comando aceita só
+    um arquivo, %f/%u, e vieram vários)."""
+    try:
+        words = shlex.split(line, posix=True)
+    except ValueError:
+        return []
+    if not words:
+        return []
+    once = not any(re.search(r"%[fu]", w) for w in words) or any(re.search(r"%[FU]", w) for w in words)
+    groups = [paths] if once or len(paths) <= 1 else [[p] for p in paths]
+    out = []
+    for group in groups:
+        cmd = []
+        for w in words:
+            if w in ("%F",):
+                cmd += group
+            elif w == "%U":
+                cmd += [uri(p) for p in group] if kind == "nemo" else list(group)
+            elif w in ("%f",):
+                cmd += group[:1]
+            elif w == "%u":
+                cmd += group[:1]
+            elif w == "%P" and kind == "nemo":
+                cmd.append(os.path.dirname(group[0]) if group else "")
+            elif w == "%N" and kind == "nemo":
+                cmd.append(os.path.basename(group[0]) if group else "")
+            elif w in ("%i",):
+                if info.get("icon"):
+                    cmd += ["--icon", info["icon"]]
+            elif w in ("%c",):
+                cmd.append(info.get("label", ""))
+            elif w in ("%k", "%d", "%D", "%n", "%N", "%v", "%m"):
+                continue
+            else:
+                def sub(m):
+                    code = m.group(1)
+                    if code == "%":
+                        return "%"
+                    if code in "fFuU":
+                        return " ".join(group[:1] if code in "fu" else group)
+                    if code == "P" and kind == "nemo":
+                        return os.path.dirname(group[0]) if group else ""
+                    if code in "Nf" and kind == "nemo":
+                        return os.path.basename(group[0]) if group else ""
+                    return ""
+                cmd.append(re.sub(r"%(.)", sub, w))
+        if cmd:
+            out.append(cmd)
+    return out
+
+
+def expand_thunar(line, paths):
+    """Comando do Thunar: linha de shell; os códigos viram nomes já protegidos."""
+    first = paths[:1]
+
+    def sub(m):
+        code = m.group(1)
+        if code == "%":
+            return "%"
+        if code == "f":
+            return shlex.join(first)
+        if code == "F":
+            return shlex.join(paths)
+        if code == "d":
+            return shlex.join([os.path.dirname(p) for p in first])
+        if code == "D":
+            return shlex.join([os.path.dirname(p) for p in paths])
+        if code == "n":
+            return shlex.join([os.path.basename(p) for p in first])
+        if code == "N":
+            return shlex.join([os.path.basename(p) for p in paths])
+        return ""
+    return [["sh", "-c", re.sub(r"%(.)", sub, line)]]
+
+
+def terminal_wrap(cmd):
+    for t in ("xdg-terminal-exec",):
+        if shutil.which(t):
+            return [t] + cmd
+    term = os.environ.get("TERMINAL") or next((t for t in ("alacritty", "kitty", "ghostty", "foot") if shutil.which(t)), "")
+    return [term, "-e"] + cmd if term else cmd
+
+
+def cmd_executar(args):
+    if not args:
+        return 2
+    action_id, paths = args[0], [p for p in args[1:] if p]
+    here = Path(os.environ.get("FOLIO_PLUGIN_DIR") or Path(__file__).resolve().parent)
+    try:
+        table = json.loads((here / "acoes.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        print(json.dumps({"error": "Quick actions are out of date; press F5."}))
+        return 1
+    info = table.get(action_id)
+    if not info:
+        print(json.dumps({"error": "Quick actions are out of date; press F5."}))
+        return 1
+    run = info["run"]
+    kind = run.get("kind")
+    if kind == "thunar":
+        commands = expand_thunar(run["exec"], paths)
+    elif kind == "script":
+        commands = [[run["exec"]] + paths]
+    else:
+        commands = expand_exec(run["exec"], paths, kind, info)
+    if not commands:
+        print(json.dumps({"error": "This quick action has no command."}))
+        return 1
+    env = dict(os.environ)
+    if kind == "script":
+        # Variáveis que os scripts do Nautilus e do Nemo esperam.
+        env["NAUTILUS_SCRIPT_SELECTED_FILE_PATHS"] = "".join(p + "\n" for p in paths)
+        env["NAUTILUS_SCRIPT_SELECTED_URIS"] = "".join(uri(p) + "\n" for p in paths)
+        env["NEMO_SCRIPT_SELECTED_FILE_PATHS"] = env["NAUTILUS_SCRIPT_SELECTED_FILE_PATHS"]
+        env["NEMO_SCRIPT_SELECTED_URIS"] = env["NAUTILUS_SCRIPT_SELECTED_URIS"]
+    cwd = info.get("workdir") or (os.path.dirname(paths[0]) if paths else str(HOME))
+    if not os.path.isdir(cwd):
+        cwd = str(HOME)
+    for cmd in commands:
+        if info.get("terminal"):
+            cmd = terminal_wrap(cmd)
+        try:
+            subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL, start_new_session=True)
+        except OSError as e:
+            print(json.dumps({"error": ["Couldn't run %1: %2", info.get("label", ""), e.strerror or str(e)]}))
+            return 1
+    return 0
+
+
+def main():
+    name = os.path.basename(sys.argv[0])
+    args = sys.argv[1:]
+    if name == "executar":
+        return cmd_executar(args)
+    commands = {"gerar": cmd_gerar, "listar": cmd_listar, "remover": cmd_remover, "executar": cmd_executar}
+    if not args or args[0] not in commands:
+        print(__doc__.strip().split("Uso:")[1] if "Uso:" in __doc__ else __doc__, file=sys.stderr)
+        return 2
+    return commands[args[0]](args[1:])
+
+
+if __name__ == "__main__":
+    sys.exit(main())

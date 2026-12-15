@@ -2,7 +2,8 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 
-// Omarchy Tweaks: the dock with window counters and previews. It only runs
+// Omarchy Tweaks: the snap layouts picker of floating windows, and the dock
+// with window counters and previews. The dock only runs
 // while one of the plugin's dock switches is on; then the plugin's command
 // has set Omarchy's dock aside, and gives it back when both are off.
 Item {
@@ -18,6 +19,8 @@ Item {
   readonly property bool counters: pluginOn && state["dock-contadores"] === true
   readonly property bool previews: pluginOn && state["dock-previas"] === true
   readonly property bool active: counters || previews
+  // Seletor de layouts de encaixe das janelas flutuantes.
+  readonly property bool snapLayouts: pluginOn && state["janelas-livres"] !== false
 
   FileView {
     path: root.stateFile
@@ -28,6 +31,12 @@ Item {
       try { root.state = JSON.parse(text()) || ({}) } catch (e) { root.state = ({}) }
     }
     onLoadFailed: root.state = ({})
+  }
+
+  Loader {
+    active: root.snapLayouts
+    source: "../janelas/SnapLayouts.qml"
+    onLoaded: item.cli = decodeURIComponent(Qt.resolvedUrl("../bin/gcp-explorador").toString().replace(/^file:\/\//, ""))
   }
 
   Loader {

@@ -35,6 +35,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 BIN = "/usr/bin/folio"
@@ -449,9 +450,15 @@ def patch_sidebar(t):
     t = trocar(t, '        property string glyph\n', '''        property string glyph
         property string tagColor
 ''', n)
-    t = trocar(t, '''                opacity: !row.glyph ? 0 : row.dimmed && !row.hovered && !row.keyed ? 0.65 : 1
-                color: row.active ? theme.brightForeground''', '''                opacity: !row.glyph ? 0 : row.dimmed && !row.hovered && !row.keyed ? 0.65 : 1
-                color: row.tagColor ? row.tagColor : row.active ? theme.brightForeground''', n)
+    # Folio 0.8 usa row.hovered; versões novas, row.pointerHovered.
+    for hover in ("row.hovered", "row.pointerHovered"):
+        velho = (f"                opacity: !row.glyph ? 0 : row.dimmed && !{hover} && !row.keyed ? 0.65 : 1\n"
+                 "                color: row.active ? theme.brightForeground")
+        if t.count(velho) == 1:
+            t = t.replace(velho, velho.replace("color: row.active", "color: row.tagColor ? row.tagColor : row.active"))
+            break
+    else:
+        falhar(f"âncora inesperada em {n}: cor do ícone da linha")
     t = trocar(t, "        let best = \"\"\n", "        if (host.gcpTag)\n            return \"\"\n        let best = \"\"\n", n)
     t = trocar(t, "        active: !!sidebar.pane\n", "        active: !!sidebar.pane && !sidebar.host.gcpTag\n", n)
     t = trocar(t, "                            onClicked: sidebar.target.open(modelData.path)", '''                            onClicked: {
@@ -703,6 +710,45 @@ def patch_file_menu(t):
                "    readonly property bool trashView: fileOps.inTrash(folder)\n"
                "    readonly property bool gcpNoTrash: forItem && forFiles && !trashView && Recursos.semLixeira(paths)", n)
     return t
+
+
+ACAO_MENU = """        delegate: FolioMenuItem {
+            required property var modelData
+            text: modelData.label
+            onTriggered: backend.perform(modelData.plugin, modelData.id, fileMenu.paths)
+        }
+        onObjectAdded: (index, object) => fileMenu.insertItem(fileMenu.afterBurn() + index, object)"""
+
+
+def patch_acoes_icones(t):
+    """Ícones nas ações rápidas (plugin omarchy-tweaks-acoes do Folio).
+
+    Opcional: se o Folio mudar este trecho, as ações aparecem sem ícone e o
+    resto dos ajustes continua valendo."""
+    if t.count(ACAO_MENU) != 1:
+        return t
+    return t.replace(ACAO_MENU, """        delegate: FolioMenuItem {
+            id: gcpAcao
+            required property var modelData
+            readonly property string gcpIcone: Recursos.iconesRev >= 0 ? Recursos.iconeAcao(modelData.plugin, modelData.id) : ""
+            text: modelData.label
+            leftPadding: gcpIcone ? 40 : 14
+            Image {
+                visible: !!gcpAcao.gcpIcone && status === Image.Ready
+                source: gcpAcao.gcpIcone
+                x: 14
+                anchors.verticalCenter: parent.verticalCenter
+                width: 18
+                height: 18
+                sourceSize.width: 36
+                sourceSize.height: 36
+                fillMode: Image.PreserveAspectFit
+                asynchronous: true
+                smooth: true
+            }
+            onTriggered: backend.perform(modelData.plugin, modelData.id, fileMenu.paths)
+        }
+        onObjectAdded: (index, object) => fileMenu.insertItem(fileMenu.afterBurn() + index, object)""")
 
 
 def patch_place_menu(t):
@@ -1154,8 +1200,21 @@ def patch_grade(t):
 
 def main():
     os.makedirs(CACHE, exist_ok=True)
-    with open(os.path.join(CACHE, ".gerar.lock"), "a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    trava = os.path.join(CACHE, ".gerar.lock")
+    if os.path.islink(trava):
+        os.unlink(trava)
+    fd = os.open(trava, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "a") as lock:
+        # Outra janela gerando a mesma interface: espera um pouco, nunca para
+        # sempre. Sem a trava, o Files original abre.
+        for _ in range(300):
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                time.sleep(0.1)
+        else:
+            falhar("outra geração da interface em andamento")
         gerar()
 
 
@@ -1217,7 +1276,7 @@ def gerar():
         "GcpPathBar.qml": localizar(patch_pathbar(fontes["PathBar"])),
         "GcpFileRow.qml": localizar(patch_row(fontes["FileRow"])),
         "GcpFileTile.qml": localizar(patch_tile(fontes["FileTile"])),
-        "GcpFileMenu.qml": localizar(patch_file_menu(fontes["FileMenu"])),
+        "GcpFileMenu.qml": localizar(patch_acoes_icones(patch_file_menu(fontes["FileMenu"]))),
         "GcpPlaceMenu.qml": localizar(patch_place_menu(fontes["PlaceMenu"])),
         "GcpChooserBar.qml": localizar(patch_chooser(fontes["ChooserBar"])),
         "GcpSelecting.qml": localizar(patch_selecting(fontes["Selecting"])),
