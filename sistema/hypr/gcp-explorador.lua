@@ -13,6 +13,8 @@
 --                           e pelo seletor de layouts; área flutuante não
 --                           vira lado a lado
 --   dialogos-proporcionais  avisos (Salvar alterações?) com o próprio tamanho
+--   lembrar-tamanho         cada app flutuante reabre com o último tamanho e
+--                           lugar (e maximizado, se fechou assim)
 --
 -- Carregado no fim de bindings.lua, depois das regras do próprio usuário.
 local M = {}
@@ -37,9 +39,30 @@ function M.on(key)
   return M.flags[key] == true
 end
 
+-- Registro de falhas, para diagnóstico: ~/.local/state/omarchy-tweaks/hypr.log
+-- (poucas linhas por sessão; o arquivo recomeça quando passa de 64 KB).
+local state_dir = (os.getenv("XDG_STATE_HOME") or ((os.getenv("HOME") or "") .. "/.local/state")) .. "/omarchy-tweaks"
+local log_path = state_dir .. "/hypr.log"
+local logged = 0
+local function log(message)
+  if logged >= 40 then return end
+  logged = logged + 1
+  pcall(function()
+    local file = io.open(log_path, "r")
+    local size = file and file:seek("end") or 0
+    if file then file:close() end
+    file = io.open(log_path, size > 65536 and "w" or "a")
+    if not file then return end
+    file:write(os.date("%Y-%m-%d %H:%M:%S "), tostring(message), "\n")
+    file:close()
+  end)
+end
+M.log = log
+
 local function safe(fn, ...)
   local ok, result = pcall(fn, ...)
   if ok then return result end
+  log(result)
 end
 
 local function tagged(window, name)
@@ -255,13 +278,17 @@ end
 -- Estado do botão esquerdo, compartilhado pelo foco por clique, pelo encaixe
 -- nas bordas (recurso 15) e pelo modo flutuante (recurso 16).
 local sequence
+-- Verdadeiro enquanto o Alt+Tab troca a janela: o foco que o Hyprland mover
+-- no meio do caminho (ao reordenar as janelas, ele reavalia o ponteiro) não
+-- encerra a sequência nem reergue outra janela.
+local cycling = false
 local press = { id = 0 }
 local snap_drag -- preenchido pelo recurso 15
 local on_press, on_release = {}, {}
 
 local function free_floating() return M.on("janelas-livres") end
 
-if M.on("foco-clique") or M.on("alt-tab") or free_floating() then
+if M.on("foco-clique") or M.on("alt-tab") or free_floating() or M.on("lembrar-tamanho") then
   -- O Hyprland resolve o clique (decorações e camadas do shell inclusive);
   -- no próximo ciclo, o módulo confere o resultado. Um ponteiro que andou
   -- alguns pixels (mãos, mouses sensíveis) não invalida o clique.
@@ -316,6 +343,7 @@ if M.on("foco-clique") or M.on("alt-tab") then
   -- reativa a mesma janela, e reerguê-la nesse momento fecharia o painel.
   local last_active = nil
   hl.on("window.active", function(window, reason)
+    if cycling then return end
     local address = window and window.address
     if sequence and address ~= sequence.target then sequence = nil end
     if not M.on("foco-clique") or not address or address == "" or address == last_active then return end
@@ -350,17 +378,34 @@ local function pointer_monitor()
   return active and active.monitor
 end
 
+-- Todas as áreas visíveis: usado só quando o monitor do mouse e o da janela
+-- ativa não têm outra janela para onde ir.
+local ALL_MONITORS = {}
+
 -- As janelas do monitor da sequência, na ordem em que aparecem.
 local function visible_windows(monitor)
   local by_address, ordered = {}, {}
-  for _, window in ipairs((monitor_windows(monitor))) do
-    local address = window.address
-    if address and not by_address[address] then
-      by_address[address] = window
-      ordered[#ordered + 1] = window
+  local monitors = monitor == ALL_MONITORS and (safe(hl.get_monitors) or {}) or { monitor }
+  for _, each in ipairs(monitors) do
+    for _, window in ipairs((monitor_windows(each))) do
+      local address = window.address
+      if address and not by_address[address] then
+        by_address[address] = window
+        ordered[#ordered + 1] = window
+      end
     end
   end
   return by_address, ordered
+end
+
+-- Quantas janelas da lista não são a ativa (para onde o Alt+Tab pode ir).
+local function others(windows, ordered, address)
+  return #ordered - ((address and windows[address]) and 1 or 0)
+end
+
+local function same_monitor(a, b)
+  if a == nil or b == nil or a == ALL_MONITORS or b == ALL_MONITORS then return a == b end
+  return a == b or (a.id ~= nil and a.id == b.id)
 end
 
 local function cycle_default(reverse)
@@ -413,6 +458,19 @@ local function cycle(reverse)
   -- monitor, mesmo que o mouse saia dele.
   local monitor = continuing and sequence.monitor or pointer_monitor()
   local windows, ordered = visible_windows(monitor)
+  if not continuing and others(windows, ordered, address) == 0 then
+    -- Nada para alternar no monitor do mouse (o mouse parado num monitor
+    -- vazio): vale o monitor da janela ativa e, por fim, todos.
+    local active_monitor = current and current.monitor
+    if active_monitor and not same_monitor(active_monitor, monitor) then
+      local w, list = visible_windows(active_monitor)
+      if others(w, list, address) > 0 then monitor, windows, ordered = active_monitor, w, list end
+    end
+    if others(windows, ordered, address) == 0 then
+      monitor = ALL_MONITORS
+      windows, ordered = visible_windows(monitor)
+    end
+  end
   if #ordered == 0 then return end
   -- A janela ativa em outro monitor não conta: o primeiro toque vai à
   -- janela usada por último neste.
@@ -439,10 +497,21 @@ local function cycle(reverse)
     local window = windows[target]
     if window and target ~= address then
       selected.target = target
-      safe(function() hl.dispatch(hl.dsp.focus({ window = window })) end)
+      -- Primeiro a janela vem para a frente, depois recebe o foco. Ao mudar a
+      -- ordem das janelas, o Hyprland reavalia o ponteiro e, com o foco que
+      -- segue o mouse, devolvia o foco à janela que estava sob ele; o foco
+      -- por último leva também o ponteiro para a janela escolhida.
+      cycling = true
+      local ok, err = pcall(function()
+        if can_front(window) and not overlay_open() then bring_front(window) end
+        hl.dispatch(hl.dsp.focus({ window = window }))
+        local now = hl.get_active_window()
+        if not (now and now.address == target) then hl.dispatch(hl.dsp.focus({ window = window })) end
+      end)
+      cycling = false
+      if not ok then log("alt-tab: " .. tostring(err)) end
       local focused = safe(hl.get_active_window)
       if focused and focused.address == target then
-        if can_front(focused) and not overlay_open() then bring_front(focused) end
         -- O objeto da sequência identifica este toque, mesmo quando outro
         -- toque selecionar o mesmo endereço depois de completar a volta.
         sequence = { addresses = addresses, index = selected.index, target = target, monitor = monitor }
@@ -454,12 +523,22 @@ local function cycle(reverse)
   sequence = nil
 end
 
+-- Uma falha inesperada não deixa o atalho mudo: vale o Alt+Tab do Omarchy.
+local function alt_tab(reverse)
+  local ok, err = pcall(cycle, reverse)
+  if ok then return end
+  cycling, sequence = false, nil
+  log("alt-tab: " .. tostring(err))
+  safe(cycle_default, reverse)
+end
+M.alt_tab = alt_tab
+
 if M.on("alt-tab") then
-  o.rebind("ALT + TAB", "Focus and raise next window", function() cycle(false) end)
-  o.rebind("ALT + SHIFT + TAB", "Focus and raise previous window", function() cycle(true) end)
+  o.rebind("ALT + TAB", "Focus and raise next window", function() alt_tab(false) end)
+  o.rebind("ALT + SHIFT + TAB", "Focus and raise previous window", function() alt_tab(true) end)
   if M.on("alt-tab-mac") then
-    o.rebind("SUPER + TAB", "Focus and raise next window (macOS)", function() cycle(false) end)
-    o.rebind("SUPER + SHIFT + TAB", "Focus and raise previous window (macOS)", function() cycle(true) end)
+    o.rebind("SUPER + TAB", "Focus and raise next window (macOS)", function() alt_tab(false) end)
+    o.rebind("SUPER + SHIFT + TAB", "Focus and raise previous window (macOS)", function() alt_tab(true) end)
   end
 else
   o.rebind("ALT + TAB", "Focus on next window", function() cycle_default(false) end)
@@ -741,6 +820,163 @@ if M.on("dialogos-proporcionais") and not package.loaded["hypr.encaixe"] then
       if dialog and alive(dialog) and window.floating ~= false then M.dialogo_compacto(dialog) end
     end, { timeout = 120, type = "oneshot" })
   end)
+end
+
+-- 24) Janelas reabrem com o último tamanho, como no Windows: ao fechar uma
+-- janela flutuante, o tamanho e o lugar ficam guardados por aplicativo em
+-- ~/.local/state/omarchy-tweaks/janelas.tsv; a próxima janela desse app
+-- abre igual (maximizada, se fechou maximizada). Avisos, seletores de
+-- arquivo e janelas extras de um app que já está aberto abrem como sempre.
+-- O lugar só volta quando cabe no monitor onde a janela abriu; senão, ela
+-- abre centralizada nele, com o tamanho guardado (limitado à tela).
+if M.on("lembrar-tamanho") then
+  local STORE = state_dir .. "/janelas.tsv"
+  local MAX_APPS = 200
+  local saved, order = {}, {}
+  local live = {}
+
+  local function valid_class(class)
+    return type(class) == "string" and class ~= "" and #class <= 200 and not class:find("[%c]")
+  end
+
+  local function read_store()
+    local file = io.open(STORE, "r")
+    if not file then return end
+    for line in file:lines() do
+      local class, x, y, w, h, max = line:match("^([^\t]+)\t(%-?%d+)\t(%-?%d+)\t(%d+)\t(%d+)\t([01])$")
+      if valid_class(class) and not saved[class] and #order < MAX_APPS then
+        saved[class] = { x = tonumber(x), y = tonumber(y), w = tonumber(w), h = tonumber(h), max = max == "1" }
+        order[#order + 1] = class
+      end
+    end
+    file:close()
+  end
+
+  local function write_store()
+    local tmp = STORE .. ".tmp"
+    local file = io.open(tmp, "w")
+    if not file then return end
+    for i = 1, math.min(#order, MAX_APPS) do
+      local box = saved[order[i]]
+      file:write(string.format("%s\t%d\t%d\t%d\t%d\t%d\n", order[i], box.x, box.y, box.w, box.h, box.max and 1 or 0))
+    end
+    file:close()
+    os.rename(tmp, STORE)
+  end
+
+  local function store(class, box)
+    for i, other in ipairs(order) do
+      if other == class then table.remove(order, i) break end
+    end
+    table.insert(order, 1, class)
+    saved[class] = box
+    safe(write_store)
+  end
+
+  -- Só janelas normais de um app: flutuantes, fora da área especial, sem
+  -- fixar, sem ser aviso nem seletor de arquivos.
+  local function eligible(window)
+    return safe(function()
+      if not window or not window.address or not valid_class(window.class) then return false end
+      if not window.floating or window.pinned then return false end
+      local workspace = window.workspace
+      if not workspace or workspace.special ~= false then return false end
+      if is_dialog(window) or chooser_title(window.title or window.initial_title) then return false end
+      return true
+    end)
+  end
+
+  -- A última forma conhecida de cada janela (o fechamento nem sempre ainda
+  -- informa a geometria). Maximizada guarda o tamanho de antes e a marca.
+  local function track(window)
+    if not eligible(window) then return end
+    local entry = live[window.address] or { class = window.class }
+    local mode = window.fullscreen or 0
+    if mode == 0 then
+      local x, y = vec(window.at)
+      local w, h = vec(window.size)
+      if x and w and w >= 120 and h >= 80 then
+        entry.box = { x = math.floor(x), y = math.floor(y), w = math.floor(w), h = math.floor(h) }
+      end
+      entry.max = false
+    elseif mode == 1 then
+      entry.max = true
+    end
+    live[window.address] = entry
+  end
+
+  hl.on("window.active", function(window) track(window) end)
+  hl.on("window.update_state", function(window) track(window) end)
+  on_release[#on_release + 1] = function() track(safe(hl.get_active_window)) end
+
+  hl.on("window.close", function(window)
+    if not window or not window.address then return end
+    track(window)
+    local entry = live[window.address]
+    live[window.address] = nil
+    if entry and entry.box then
+      store(entry.class, { x = entry.box.x, y = entry.box.y, w = entry.box.w, h = entry.box.h, max = entry.max == true })
+    end
+  end)
+  hl.on("window.destroy", function(window)
+    if window and window.address then live[window.address] = nil end
+  end)
+
+  local function another_open(window)
+    for _, other in ipairs(safe(hl.get_windows) or {}) do
+      if other.address ~= window.address and other.class == window.class and other.mapped then return true end
+    end
+    return false
+  end
+
+  local function restore(window, box)
+    local monitor = window.monitor
+    if not monitor or not monitor.width then return end
+    local area = usable_area(monitor)
+    local w = math.min(box.w, area.width)
+    local h = math.min(box.h, area.height)
+    local x, y
+    local center = monitor_at(box.x + box.w / 2, box.y + box.h / 2)
+    if center and (center == monitor or (center.id ~= nil and center.id == monitor.id)) then
+      x = math.max(area.x, math.min(box.x, area.x + area.width - w))
+      y = math.max(area.y, math.min(box.y, area.y + area.height - h))
+    else
+      x = area.x + math.floor((area.width - w) / 2)
+      y = area.y + math.floor((area.height - h) / 2)
+    end
+    local selector = "address:" .. window.address
+    hl.dispatch(hl.dsp.window.resize({ x = math.floor(w), y = math.floor(h), relative = false, window = selector }))
+    hl.dispatch(hl.dsp.window.move({ x = math.floor(x), y = math.floor(y), relative = false, window = selector }))
+    return { x = x, y = y, w = w, h = h }
+  end
+
+  hl.on("window.open", function(window)
+    if not eligible(window) then return end
+    local box = saved[window.class]
+    if not box or another_open(window) then track(window) return end
+    local selector = "address:" .. window.address
+    local target = safe(restore, window, box)
+    if box.max then
+      safe(function()
+        hl.dispatch(hl.dsp.window.fullscreen({ mode = "maximized", action = "set", window = selector }))
+      end)
+    end
+    track(safe(hl.get_window, selector) or window)
+    if not target or box.max then return end
+    -- Alguns apps (Electron, Java) ajustam o próprio tamanho logo depois de
+    -- abrir: uma conferência curta repõe o tamanho guardado.
+    hl.timer(function()
+      local now = safe(hl.get_window, selector)
+      if not (now and alive(now) and now.floating and (now.fullscreen or 0) == 0) then return end
+      local w, h = vec(now.size)
+      if w and (math.abs(w - target.w) > 8 or math.abs(h - target.h) > 8) then
+        safe(restore, now, box)
+        track(safe(hl.get_window, selector) or now)
+      end
+    end, { timeout = 150, type = "oneshot" })
+  end)
+
+  safe(read_store)
 end
 
 return M

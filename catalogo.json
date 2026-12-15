@@ -197,6 +197,14 @@
       "item": 16
     },
     {
+      "id": "lembrar-tamanho",
+      "secao": "janelas",
+      "icone": "󰁌",
+      "alvo": "hypr",
+      "padrao": true,
+      "item": 24
+    },
+    {
       "id": "wall-janelas",
       "secao": "janelas",
       "icone": "󰕮",

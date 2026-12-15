@@ -85,6 +85,16 @@ trava() {
   if [[ -L $arquivo || ( -e $arquivo && ! -f $arquivo ) ]] || { [[ -e $arquivo ]] && [[ ! -O $arquivo ]]; }; then
     rm -f -- "$arquivo" || return 1
   fi
+  # O instalar.sh segura a trava da instalação durante a troca da pasta do
+  # plugin e passa o descritor aberto: é a mesma trava, não uma outra
+  # instalação (esperar por ela travaria a si mesmo).
+  local herdado=${OMARCHY_TWEAKS_TRAVA_INSTALAR:-}
+  if [[ $nome == instalar && $herdado =~ ^[0-9]+$ ]] &&
+      [[ $(readlink -f "/proc/$$/fd/$herdado" 2>/dev/null) == "$(readlink -f "$arquivo")" ]] &&
+      flock -n "$herdado"; then
+    TRAVA_FD=$herdado
+    return 0
+  fi
   exec {TRAVA_FD}>>"$arquivo" || return 1
   if (( espera == 0 )); then
     flock -n "$TRAVA_FD"

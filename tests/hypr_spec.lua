@@ -21,13 +21,14 @@ local function new_world(flags, opts)
   }
   monitors[1].active_workspace, monitors[2].active_workspace = workspaces[1], workspaces[2]
   W.monitors, W.workspaces = monitors, workspaces
-  W.windows = {}
+  W.windows, W.stack = {}, {}
   function W.add(address, ws, at, size, opts)
     local w = { address = address, mapped = true, hidden = false, floating = true, pinned = false, fullscreen = 0,
       workspace = workspaces[ws], monitor = workspaces[ws].monitor, at = { x = at[1], y = at[2] },
       size = { x = size[1], y = size[2] }, focus_history_id = #W.windows, pid = 100 + #W.windows, tags = {} }
     for k, v in pairs(opts or {}) do w[k] = v end
     W.windows[#W.windows + 1] = w
+    W.stack[#W.stack + 1] = w
     return w
   end
   local function find(sel)
@@ -60,12 +61,37 @@ local function new_world(flags, opts)
   if not opts.titlebars_late then hl.plugin.hyprbars = make_bars() end
   function hl.plugin.load() hl.plugin.hyprbars = hl.plugin.hyprbars or make_bars() end
   function hl.exec_cmd(cmd) W.execs[#W.execs + 1] = cmd end
+  -- Como no Hyprland com o foco seguindo o mouse: reordenar janelas reavalia
+  -- o ponteiro (a de cima sob ele ganha o foco) e o foco por atalho leva o
+  -- ponteiro ao centro da janela.
+  local function restack(w, top)
+    for i, o in ipairs(W.stack) do if o == w then table.remove(W.stack, i) break end end
+    if top then W.stack[#W.stack + 1] = w else table.insert(W.stack, 1, w) end
+  end
+  function W.under_cursor()
+    for i = #W.stack, 1, -1 do
+      local w = W.stack[i]
+      if w.mapped and not w.hidden and W.cursor.x >= w.at.x and W.cursor.x < w.at.x + w.size.x
+        and W.cursor.y >= w.at.y and W.cursor.y < w.at.y + w.size.y then return w end
+    end
+  end
   function hl.dispatch(d)
     W.dispatched[#W.dispatched + 1] = d
-    if d.name == "focus" and d.args.window then set_active(find(d.args.window), 4) end
+    if W.fail_dispatch then error(W.fail_dispatch) end
+    if d.name == "focus" and d.args.window then
+      local w = find(d.args.window)
+      set_active(w, 4)
+      if opts.ffm and w then W.cursor = { x = w.at.x + w.size.x // 2, y = w.at.y + w.size.y // 2 } end
+    end
+    if d.name == "window.alter_zorder" then
+      local w = find(d.args.window or W.active)
+      if w then restack(w, d.args.mode == "top") end
+      if opts.ffm then local u = W.under_cursor(); if u and u ~= W.active then set_active(u, 1) end end
+    end
     if d.name == "window.float" then local w = find(d.args.window); if w then w.floating = d.args.action ~= "off" end end
     if d.name == "window.resize" then local w = find(d.args.window); if w then w.size = { x = d.args.x, y = d.args.y } end end
     if d.name == "window.move" then local w = find(d.args.window); if w then w.at = { x = d.args.x, y = d.args.y } end end
+    if d.name == "window.fullscreen" then local w = find(d.args.window); if w then w.fullscreen = d.args.mode == "maximized" and 1 or 2 end end
   end
   function hl.config(t) for k, v in pairs(t) do W.config[k] = v end end
   function hl.bind(key, fn, opts) W.binds[#W.binds + 1] = { key = key, fn = fn, opts = opts or {} } end
@@ -76,6 +102,7 @@ local function new_world(flags, opts)
   function hl.get_active_window() return W.active end
   function hl.get_window(sel) return find(sel) end
   function hl.get_monitors() return monitors end
+  function hl.get_windows() return W.windows end
   function hl.get_monitor_at(p)
     for _, m in ipairs(monitors) do
       if p.x >= m.x and p.x < m.x + m.width and p.y >= m.y and p.y < m.y + m.height then return m end
@@ -124,9 +151,19 @@ local function new_world(flags, opts)
   for k, v in pairs(flags) do flags_src = flags_src .. string.format('["%s"]=%s,', k, tostring(v)) end
   flags_src = flags_src .. "}"
   local dir = os.tmpname(); os.remove(dir); os.execute("mkdir -p " .. dir .. "/hypr")
+  W.state_dir = opts.state_dir
+  if not W.state_dir then
+    W.state_dir = os.tmpname(); os.remove(W.state_dir); os.execute("mkdir -p " .. W.state_dir .. "/omarchy-tweaks")
+  end
+  function W.read_log()
+    local f = io.open(W.state_dir .. "/omarchy-tweaks/hypr.log"); if not f then return "" end
+    local t = f:read("a"); f:close(); return t
+  end
   local f = assert(io.open(dir .. "/hypr/gcp-explorador-recursos.lua", "w")); f:write(flags_src); f:close()
   local env = setmetatable({ hl = hl, o = o, os = setmetatable({ getenv = function(k)
-    if k == "XDG_CONFIG_HOME" then return dir end return os.getenv(k) end }, { __index = os }) }, { __index = _G })
+    if k == "XDG_CONFIG_HOME" then return dir end
+    if k == "XDG_STATE_HOME" then return W.state_dir end
+    return os.getenv(k) end }, { __index = os }) }, { __index = _G })
   local chunk = assert(loadfile(root .. "/sistema/hypr/gcp-explorador.lua", "t", env))
   W.module = chunk()
   os.execute("rm -rf " .. dir)
@@ -375,6 +412,131 @@ do
   W.o.rebinds["ALT + TAB"]()
   check("Alt+Tab back to the floating window raises it", W.active == term
     and W.count("window.alter_zorder", function(a) return a.window == term and a.mode == "top" end) >= 1)
+end
+
+-- 5c) Foco seguindo o mouse: reordenar as janelas faz o Hyprland reavaliar o
+-- ponteiro. O Alt+Tab não pode perder a janela escolhida nem a sequência.
+for _, mode in ipairs({ { ["foco-passar"] = true }, { ["foco-clique"] = true } }) do
+  local flags = { ["alt-tab"] = true }
+  for k, v in pairs(mode) do flags[k] = v end
+  local label = next(mode)
+  local W = new_world(flags, { ffm = true })
+  local a = W.add("a", 1, { 100, 100 }, { 800, 600 })
+  local b = W.add("b", 1, { 150, 120 }, { 800, 600 })
+  local c = W.add("c", 1, { 200, 140 }, { 800, 600 })
+  W.set_active(a); W.set_active(b); W.set_active(c) -- c por cima, depois b, depois a
+  W.cursor = { x = 600, y = 400 } -- sobre as três
+  W.keys.Alt_L = true
+  W.o.rebinds["ALT + TAB"]()
+  check(label .. ": Alt+Tab keeps the chosen window focused", W.active == b, W.active and W.active.address)
+  check(label .. ": chosen window ends on top", W.stack[#W.stack] == b, W.stack[#W.stack].address)
+  W.run_timers(200)
+  W.o.rebinds["ALT + TAB"]()
+  check(label .. ": holding Alt continues the sequence", W.active == a, W.active and W.active.address)
+  check(label .. ": that window ends on top", W.stack[#W.stack] == a)
+  W.keys.Alt_L = false
+  W.run_timers(200)
+  W.keys.Alt_L = true
+  W.o.rebinds["ALT + TAB"]()
+  check(label .. ": next Alt+Tab returns to the previous window", W.active == b, W.active and W.active.address)
+end
+
+-- 5c') Maximizada atrás de duas flutuantes, com o foco seguindo o mouse:
+-- baixar uma flutuante deixava a outra sob o ponteiro tomar o foco.
+do
+  local W = new_world({ ["alt-tab"] = true, ["foco-passar"] = true }, { ffm = true })
+  local chrome = W.add("chrome", 1, { 0, 30 }, { 1920, 1050 }, { fullscreen = 1 })
+  local t1 = W.add("t1", 1, { 600, 300 }, { 700, 500 })
+  local t2 = W.add("t2", 1, { 650, 350 }, { 700, 500 })
+  W.set_active(chrome); W.set_active(t1); W.set_active(t2)
+  W.cursor = { x = 960, y = 560 }
+  W.keys.Alt_L = true
+  W.o.rebinds["ALT + TAB"]()
+  W.run_timers(200)
+  W.o.rebinds["ALT + TAB"]()
+  check("maximized window reached through floating ones keeps focus", W.active == chrome, W.active and W.active.address)
+  check("floating windows went below it", W.stack[#W.stack] == chrome, W.stack[#W.stack].address)
+end
+
+-- 5d) Mouse parado num monitor sem outra janela: alterna no monitor da ativa.
+do
+  local W = new_world({ ["alt-tab"] = true })
+  local a = W.add("a", 1, { 0, 40 }, { 400, 300 })
+  local b = W.add("b", 1, { 500, 40 }, { 400, 300 })
+  W.set_active(a); W.set_active(b)
+  W.cursor = { x = 2500, y = 500 } -- monitor 2, vazio
+  W.o.rebinds["ALT + TAB"]()
+  check("empty pointer monitor: switches on the active window's monitor", W.active == a, W.active and W.active.address)
+  local c = W.add("c", 2, { 2000, 40 }, { 400, 300 })
+  W.set_active(c)
+  W.run_timers(2000)
+  W.cursor = { x = 2500, y = 500 } -- só a própria ativa neste monitor
+  W.o.rebinds["ALT + TAB"]()
+  check("nothing else on either monitor's list: uses every monitor", W.active ~= c, W.active and W.active.address)
+end
+
+-- 5e) Falha inesperada: o atalho cai no Alt+Tab do Omarchy e fica registrado.
+do
+  local W = new_world({ ["alt-tab"] = true })
+  W.add("a", 1, { 0, 40 }, { 400, 300 })
+  W.cursor = { x = 700, y = 500 }
+  W.monitors[1].active_workspace = setmetatable({}, { __index = function() error("objeto inválido") end })
+  W.o.rebinds["ALT + TAB"]()
+  check("error falls back to the default cycle", W.count("window.cycle_next") == 1)
+  check("error is logged", W.read_log():find("alt-tab", 1, true) ~= nil, W.read_log())
+end
+
+-- 24) Janelas reabrem com o último tamanho e lugar.
+do
+  local function emit(W, ev, ...) for _, fn in ipairs(W.events[ev] or {}) do fn(...) end end
+  local W = new_world({ ["lembrar-tamanho"] = true })
+  local a = W.add("a", 1, { 300, 200 }, { 900, 600 }, { class = "editor", title = "Documento" })
+  emit(W, "window.open", a); W.set_active(a)
+  a.at, a.size = { x = 120, y = 90 }, { x = 1000, y = 700 } -- o usuário mudou
+  W.release(500, 500); W.run_timers(1)
+  emit(W, "window.close", a); a.mapped = false
+  local log = io.open(W.state_dir .. "/omarchy-tweaks/janelas.tsv"):read("a")
+  check("size is saved on close", log:find("editor\t120\t90\t1000\t700\t0", 1, true) ~= nil, log)
+
+  local b = W.add("b", 1, { 460, 240 }, { 800, 500 }, { class = "editor" })
+  W.dispatched = {}
+  emit(W, "window.open", b)
+  check("reopens with the saved size", b.size.x == 1000 and b.size.y == 700, b.size.x .. "x" .. b.size.y)
+  check("reopens in the saved place", b.at.x == 120 and b.at.y == 90, b.at.x .. "," .. b.at.y)
+
+  local c = W.add("c", 1, { 460, 240 }, { 800, 500 }, { class = "editor" })
+  W.dispatched = {}
+  emit(W, "window.open", c)
+  check("an extra window of an open app opens as usual", W.count("window.resize") == 0)
+
+  local dlg = W.add("d", 1, { 700, 400 }, { 400, 200 }, { class = "dlgapp", tags = { "gcp-dialog" } })
+  emit(W, "window.open", dlg); W.set_active(dlg); emit(W, "window.close", dlg)
+  local saved = io.open(W.state_dir .. "/omarchy-tweaks/janelas.tsv"):read("a")
+  check("dialogs are not remembered", not saved:find("dlgapp", 1, true))
+
+  -- Maximizada ao fechar: reabre maximizada. Novo carregamento lê o arquivo.
+  b.fullscreen = 1; emit(W, "window.update_state", b, { fullscreen = true })
+  c.mapped = false; emit(W, "window.close", c)
+  emit(W, "window.close", b); b.mapped = false
+  local W2 = new_world({ ["lembrar-tamanho"] = true }, { state_dir = W.state_dir })
+  local e = W2.add("e", 1, { 0, 40 }, { 640, 480 }, { class = "editor" })
+  emit(W2, "window.open", e)
+  check("closed maximized: reopens maximized", e.fullscreen == 1)
+  check("saved size survives a restart", W2.count("window.resize", function(x) return x.x == 1000 and x.y == 700 end) == 1)
+
+  -- Lugar guardado fora do monitor onde abriu: centraliza nele.
+  local W3 = new_world({ ["lembrar-tamanho"] = true })
+  local f = W3.add("f", 1, { 0, 40 }, { 640, 480 }, { class = "viewer" })
+  emit(W3, "window.open", f); W3.set_active(f)
+  f.at = { x = 2100, y = 100 }; f.size = { x = 3000, y = 900 }
+  emit(W3, "window.close", f); f.mapped = false
+  local g = W3.add("g", 1, { 0, 40 }, { 640, 480 }, { class = "viewer" })
+  emit(W3, "window.open", g)
+  check("saved place on another monitor: fits and centers on this one",
+    g.size.x == 1920 and g.at.x == 0 and g.at.y >= 30, g.size.x .. "@" .. g.at.x .. "," .. g.at.y)
+
+  local W4 = new_world({})
+  check("feature off: no window.open handler", W4.events["window.open"] == nil)
 end
 
 print(string.format("%d testes, %d falhas", passed + failures, failures))

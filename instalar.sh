@@ -19,8 +19,39 @@ VERSAO=$(jq -r .version "$SRC/manifest.json" 2>/dev/null || echo "?")
 msg() { printf '\033[1m%s\033[0m\n' "$*"; }
 falha() { printf 'Erro: %s\n' "$*" >&2; exit 1; }
 
+# Uma instalação por vez: a mesma trava do `gcp-explorador instalar` (botão
+# Instalar do painel, carregamento do plugin), na pasta de estado do próprio
+# usuário. Ela vale da troca da pasta do plugin até as partes de sistema
+# ficarem prontas (ou a versão anterior voltar); o descritor aberto passa ao
+# `gcp-explorador instalar` chamado aqui, que o reconhece e não espera por si
+# mesmo.
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/omarchy-tweaks"
+TRAVA=""
+travar() {
+  local arquivo="$STATE/.instalar.lock"
+  [[ -d $STATE ]] || mkdir -p -m 700 "$STATE" || falha "não foi possível criar $STATE."
+  [[ -d $STATE && ! -L $STATE && -O $STATE ]] || falha "$STATE precisa ser uma pasta sua."
+  if [[ -L $arquivo || ( -e $arquivo && ! -f $arquivo ) ]] || { [[ -e $arquivo ]] && [[ ! -O $arquivo ]]; }; then
+    rm -f -- "$arquivo" || falha "não foi possível usar $arquivo."
+  fi
+  exec {TRAVA}>>"$arquivo" || falha "não foi possível abrir $arquivo."
+  if ! flock -n "$TRAVA"; then
+    msg "Outra instalação do Omarchy Tweaks está em andamento; aguardando…"
+    flock -w 300 "$TRAVA" || falha "outra instalação do Omarchy Tweaks continua em andamento. Tente de novo depois."
+  fi
+  export OMARCHY_TWEAKS_TRAVA_INSTALAR=$TRAVA
+}
+destravar() {
+  [[ -n $TRAVA ]] || return 0
+  flock -u "$TRAVA" 2>/dev/null || true
+  exec {TRAVA}>&-
+  TRAVA=""
+  unset OMARCHY_TWEAKS_TRAVA_INSTALAR
+}
+
 if [[ ${1:-} == --remover ]]; then
   msg "Removendo o Omarchy Tweaks…"
+  travar
   [[ -x $HOME/.local/bin/gcp-explorador ]] && "$HOME/.local/bin/gcp-explorador" desinstalar || true
   omarchy plugin disable "$ID" >/dev/null 2>&1 || true
   omarchy plugin remove "$ID" --yes >/dev/null 2>&1 || true
@@ -53,34 +84,42 @@ fi
 # 1) Plugin: uma cópia limpa (sem links) em ~/.config/omarchy/plugins. Ao
 #    atualizar, a cópia nova toma o lugar da antiga de uma vez, sem remover o
 #    plugin do Omarchy: ele continua habilitado e no mesmo lugar da barra. A
-#    versão anterior fica guardada fora da pasta de plugins até a nova se
-#    instalar no sistema; se algo falhar, ela volta ao lugar.
-GUARDA="${XDG_STATE_HOME:-$HOME/.local/state}/omarchy-tweaks/instalacao"
-anterior="" falhou=""
+#    versão anterior fica guardada fora da pasta de plugins, numa pasta só
+#    desta tentativa, até a nova se instalar no sistema; se algo falhar, ela
+#    volta ao lugar. Se nem isso der certo, a mensagem diz onde ela ficou.
+GUARDA="$STATE/instalacao"
+tentativa="" anterior=""
 restaurar() { # restaurar <motivo>
+  local motivo=$1 falhou
   if [[ -n $anterior && -d $anterior ]]; then
-    falhou="$GUARDA/versao-que-falhou"
-    rm -rf "$falhou"
-    [[ -e $DEST ]] && mv "$DEST" "$falhou"
-    mv "$anterior" "$DEST"
-    "$DEST/bin/gcp-explorador" instalar --se-preciso >/dev/null 2>&1 || true
-    falha "$1 A versão anterior foi restaurada em $DEST; a cópia da versão $VERSAO ficou em $falhou."
+    falhou="$tentativa/versao-que-falhou"
+    if [[ -e $DEST ]] && ! mv "$DEST" "$falhou"; then
+      falha "$motivo A versão anterior não pôde voltar ($DEST ocupado); ela está guardada em $anterior."
+    fi
+    if ! mv "$anterior" "$DEST"; then
+      falha "$motivo A versão anterior não pôde voltar a $DEST; ela está guardada em $anterior e a versão $VERSAO em $falhou."
+    fi
+    # A versão anterior reinstala as próprias partes de sistema com a trava
+    # dela (versões antigas não conhecem o descritor passado por aqui).
+    destravar
+    "$DEST/bin/gcp-explorador" instalar >/dev/null 2>&1 || true
+    falha "$motivo A versão anterior foi restaurada em $DEST; a cópia da versão $VERSAO ficou em $falhou."
   fi
-  falha "$1 Rode de novo ./instalar.sh; a cópia está em $DEST."
+  falha "$motivo Rode de novo ./instalar.sh; a cópia está em $DEST."
 }
+travar
 if [[ $(readlink -f "$DEST" 2>/dev/null) != "$SRC" ]]; then
   [[ -d $DEST ]] && msg "Atualizando a versão instalada…"
   mkdir -p "$GUARDA" && chmod 700 "$GUARDA"
   [[ -L $GUARDA ]] && falha "$GUARDA não pode ser um link."
-  novo="$GUARDA/nova.$$"
-  rm -rf "$novo"
-  mkdir -p "$novo"
-  (cd "$SRC" && tar --exclude=.git -cf - .) | (cd "$novo" && tar -xf -) || falha "não foi possível copiar o plugin."
+  tentativa=$(mktemp -d "$GUARDA/tentativa.XXXXXXXX") || falha "não foi possível criar a pasta de recuperação."
+  novo="$tentativa/nova"
+  mkdir "$novo"
+  (cd "$SRC" && tar --exclude=.git -cf - .) | (cd "$novo" && tar -xf -) || { rm -rf "$tentativa"; falha "não foi possível copiar o plugin."; }
   find "$novo" -type l -delete
   mkdir -p "$(dirname "$DEST")"
   if [[ -e $DEST ]]; then
-    anterior="$GUARDA/versao-anterior"
-    rm -rf "$anterior"
+    anterior="$tentativa/versao-anterior"
     mv "$DEST" "$anterior" || falha "não foi possível guardar a versão instalada."
   fi
   mv "$novo" "$DEST" || restaurar "Não foi possível pôr a versão $VERSAO no lugar."
@@ -89,8 +128,9 @@ fi
 # 2) Partes de sistema (Hyprland, Files, atalhos, unidades) e o estado.
 msg "Instalando as partes de sistema…"
 "$DEST/bin/gcp-explorador" instalar || restaurar "A instalação das partes de sistema da versão $VERSAO falhou."
-# Deu certo: a versão anterior guardada pode sair.
-[[ -n $anterior ]] && rm -rf "$anterior"
+# Deu certo: a pasta desta tentativa (com a versão anterior) pode sair.
+[[ -n $tentativa ]] && rm -rf "$tentativa"
+destravar
 
 # 3) Habilita e põe o ícone à direita da barra. Numa instalação nova o shell
 #    só conhece o plugin depois de procurar de novo, o que leva um instante.
