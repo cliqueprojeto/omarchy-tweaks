@@ -48,7 +48,7 @@ Developed by **[Bruno Albertini](https://github.com/cliqueprojeto/)**.
 - **Windows that behave:**
   - a click anywhere on a window, on any monitor, focuses it and brings it to the front;
   - focus stays where you click; focus-follows-mouse is optional;
-  - Alt+Tab and Super+Tab switch by recent use across the workspaces visible on your monitors;
+  - Alt+Tab and Super+Tab switch by recent use between the windows of the monitor under the mouse;
   - floating workspaces work like other desktops: windows never turn into tiles, edge dragging snaps them to a half, a quarter or full screen, and snap layouts like on Windows 11 keep them floating.
 - **Updates inside the app:** a notification when a new version is out, and one click in the panel to update, without reinstalling.
 - **Dock:** window counters on each icon, and live previews when you rest the mouse on it.
@@ -106,7 +106,7 @@ click opens *Open windows*. Every row below is a switch in the **Features** tab.
 |:-:|---|---|
 | <img src="assets/readme/ic-foco-clique.png" width="30" alt=""> | **Click brings window to front** | Click anywhere on a window, on any monitor, and it takes focus and comes to the front at once, keeping its size and state. The mouse still reaches windows behind (scrolling, hover), so no window ever looks frozen, and focus stays put while the mouse just passes by. |
 | <img src="assets/readme/ic-foco-passar.png" width="30" alt=""> | **Focus follows the mouse** | Optional: focus follows the mouse (with reduced sensitivity) instead of clicks. Off by default. |
-| <img src="assets/readme/ic-alt-tab.png" width="30" alt=""> | **Alt+Tab by recent use** | Hold Alt and press Tab to go through windows by recent use, on the workspaces visible on every monitor; release Alt to pick. A single press goes back to the previous window, and clicking a window starts a fresh sequence. |
+| <img src="assets/readme/ic-alt-tab.png" width="30" alt=""> | **Alt+Tab by recent use** | Hold Alt and press Tab to go through the windows of the monitor under the mouse, by recent use; release Alt to pick. A maximized window comes in front of the floating ones. A single press goes back to the previous window, and clicking a window starts a fresh sequence. |
 | <img src="assets/readme/ic-alt-tab-mac.png" width="30" alt=""> | **⌘+Tab, like on a Mac** | Super+Tab does what Alt+Tab does. Workspaces stay on Super+1…9. |
 | <img src="assets/readme/ic-janelas-livres.png" width="30" alt=""> | **Free floating windows** | On a workspace in floating mode, windows stay floating: they never fall back to scrolling or tiling. Drag a window to the left or right edge to fill half of the screen, to a corner for a quarter, or to the top to maximize; drag it away and it gets its size back. The tile button on the titlebar (and **Super+T**) opens **snap layouts** like on Windows 11: halves, thirds, quarters and more, with an animation, and the window stays floating. |
 | <img src="assets/readme/ic-wall-janelas.png" width="30" alt=""> | **Window wall in the plugin** | The *Open windows* tab shows every window on every monitor, minimized ones too, with live previews and × to close. |

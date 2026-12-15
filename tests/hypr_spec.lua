@@ -197,26 +197,36 @@ do
   check("keyboard focus raises", W.count("window.alter_zorder") >= 1)
 end
 
--- 5) Alt+Tab: com Alt seguro, percorre; ao soltar, volta à anterior.
+-- 5) Alt+Tab: só as janelas do monitor onde está o mouse, pela ordem de uso;
+-- com Alt seguro, percorre; ao soltar, volta à anterior.
 do
   local W = new_world({ ["alt-tab"] = true, ["foco-clique"] = true })
   local a = W.add("a", 1, { 0, 40 }, { 400, 300 })
-  local b = W.add("b", 2, { 2000, 40 }, { 400, 300 })
+  local b = W.add("b", 2, { 2000, 40 }, { 400, 300 }) -- outro monitor
+  local d = W.add("d", 1, { 900, 40 }, { 400, 300 })
   local c = W.add("c", 1, { 500, 40 }, { 400, 300 })
-  W.set_active(a); W.set_active(b); W.set_active(c) -- ordem recente: c, b, a
+  W.set_active(a); W.set_active(d); W.set_active(b); W.set_active(c) -- recente: c, b, d, a
+  W.cursor = { x = 700, y = 500 } -- mouse no monitor 1
   W.keys.Alt_L = true
   W.o.rebinds["ALT + TAB"]()
-  check("first Alt+Tab goes to previous window", W.active == b, W.active and W.active.address)
+  check("first Alt+Tab goes to previous window on the pointer's monitor", W.active == d, W.active and W.active.address)
   W.run_timers(200) -- Alt ainda seguro: a sequência continua
+  W.cursor = { x = 2500, y = 500 } -- o mouse sair do monitor não muda a sequência
   W.o.rebinds["ALT + TAB"]()
-  check("second Tab while holding Alt goes further back", W.active == a, W.active and W.active.address)
+  check("second Tab while holding Alt goes further back, same monitor", W.active == a, W.active and W.active.address)
   W.keys.Alt_L = false
   W.run_timers(200)
+  W.cursor = { x = 700, y = 500 }
   W.keys.Alt_L = true
   W.o.rebinds["ALT + TAB"]()
-  check("after releasing Alt, Alt+Tab returns to the last window", W.active == b, W.active and W.active.address)
+  check("after releasing Alt, Alt+Tab returns to the last window", W.active == d, W.active and W.active.address)
   W.keys.Alt_L = false
   W.run_timers(200)
+  W.cursor = { x = 2500, y = 500 } -- mouse no monitor 2, janela ativa no 1
+  W.o.rebinds["ALT + TAB"]()
+  check("Alt+Tab with the mouse on another monitor goes to that monitor's window", W.active == b, W.active and W.active.address)
+  W.run_timers(200)
+  W.cursor = { x = 700, y = 500 }
   W.o.rebinds["ALT + SHIFT + TAB"]()
   check("Alt+Shift+Tab goes the other way", W.active ~= nil)
 end

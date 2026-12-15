@@ -143,6 +143,8 @@ for desk in folio.desktop folio-chooser.desktop; do
     sed -E "s|^(Try)?Exec=folio( \|$)|\1Exec=$BINDIR/folio\2|" "$src"; } >"$DATA_HOME/applications/$desk"
 done
 update-desktop-database "$DATA_HOME/applications" >/dev/null 2>&1 || true
+# O dbus-broker só vê serviços novos ou trocados quando relê a configuração.
+busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus ReloadConfig >/dev/null 2>&1 || true
 
 # Sessão atual: PATH novo para os próximos programas abertos.
 if [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]]; then

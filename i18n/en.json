@@ -27,7 +27,7 @@
   "feature.foco-clique.title": "Click brings window to front",
   "feature.foco-clique.desc": "Click anywhere in a window, on any monitor: it gets focus and comes to the front at once, keeping its size and state. Hovering highlights without stealing focus, so windows never freeze.",
   "feature.alt-tab.title": "Alt+Tab by recent use",
-  "feature.alt-tab.desc": "Hold Alt and press Tab to go through windows by recent use, on the visible workspaces of every monitor; release Alt to pick.",
+  "feature.alt-tab.desc": "Hold Alt and press Tab to go through the windows of the monitor under the mouse, by recent use; release Alt to pick. Shift goes the other way.",
   "feature.alt-tab-mac.title": "⌘+Tab, like on a Mac",
   "feature.alt-tab-mac.desc": "Super+Tab (⌘+Tab) does what Alt+Tab does. Workspaces stay on Super+1…9.",
   "feature.wall-janelas.title": "Window wall in the plugin",

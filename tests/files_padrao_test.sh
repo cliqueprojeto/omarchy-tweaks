@@ -39,6 +39,8 @@ inode/directory=pcmanfm.desktop
 inode/directory=pcmanfm.desktop;code.desktop;
 EOF
 cp "$XDG_CONFIG_HOME/mimeapps.list" "$T/mime.antes"
+printf '[Default Applications]\nx-scheme-handler/https=omarchy-browser.desktop\ninode/directory=pcmanfm.desktop\n' >"$XDG_CONFIG_HOME/hyprland-mimeapps.list"
+cp "$XDG_CONFIG_HOME/hyprland-mimeapps.list" "$T/hypr.antes"
 printf '#!/bin/sh\necho folio-original\n' >"$T/folio"; chmod +x "$T/folio"
 mkdir -p "$XDG_CONFIG_HOME/omarchy/gcp-folio/bin" "$HOME/.local/lib/gcp-folio"
 cp "$T/folio" "$XDG_CONFIG_HOME/omarchy/gcp-folio/bin/folio"
@@ -51,6 +53,7 @@ ok "serviço: cópia do Nautilus substituída" "! grep -q nautilus '$SVC'"
 ok "mime: pastas abrem no Folio" "grep -qx 'inode/directory=folio.desktop' '$XDG_CONFIG_HOME/mimeapps.list'"
 ok "mime: outras chaves intactas" "grep -qx 'text/html=chromium.desktop' '$XDG_CONFIG_HOME/mimeapps.list' && grep -qx 'inode/directory=pcmanfm.desktop;code.desktop;' '$XDG_CONFIG_HOME/mimeapps.list'"
 ok "mime: uma linha só de padrão" "[[ \$(grep -c '^inode/directory=folio.desktop' '$XDG_CONFIG_HOME/mimeapps.list') == 1 ]]"
+ok "lista do Hyprland (lida antes): pastas no Folio" "grep -qx 'inode/directory=folio.desktop' '$XDG_CONFIG_HOME/hyprland-mimeapps.list' && grep -qx 'x-scheme-handler/https=omarchy-browser.desktop' '$XDG_CONFIG_HOME/hyprland-mimeapps.list'"
 ok "ocultar: PCManFM oculto" "grep -qx 'Hidden=true' '$A/pcmanfm.desktop'"
 ok "ocultar: atalho próprio do usuário preservado" "grep -q 'Meu Nautilus' '$A/org.gnome.Nautilus.desktop'"
 ok "ocultar: editor que abre pastas não é tocado" "[[ ! -e '$A/code.desktop' ]]"
@@ -63,12 +66,13 @@ ok "diagnóstico: mostra o padrão e o serviço" "grep -q 'Pastas abrem com' '$T
 
 "$FP" desligar >/dev/null
 ok "desligar: padrão anterior de pastas volta" "cmp -s '$T/mime.antes' '$XDG_CONFIG_HOME/mimeapps.list'"
+ok "desligar: lista do Hyprland volta como estava" "cmp -s '$T/hypr.antes' '$XDG_CONFIG_HOME/hyprland-mimeapps.list'"
 ok "desligar: PCManFM volta a aparecer" "[[ ! -e '$A/pcmanfm.desktop' ]]"
 ok "desligar: atalho do usuário continua" "grep -q 'Meu Nautilus' '$A/org.gnome.Nautilus.desktop'"
 ok "desligar: Mostrar na pasta continua no Folio das integrações" "grep -qx 'Exec=$LANC --file-manager-service' '$SVC' && ! grep -q 'files-padrao' '$SVC'"
 
 # Sem mimeapps.list nem integrações: cria a seção e, ao desligar, retira a linha.
-rm -f "$XDG_CONFIG_HOME/mimeapps.list" "$SVC" "$HOME/.local/lib/gcp-folio/libgcp-folio-ui.so"
+rm -f "$XDG_CONFIG_HOME/mimeapps.list" "$XDG_CONFIG_HOME/hyprland-mimeapps.list" "$SVC" "$HOME/.local/lib/gcp-folio/libgcp-folio-ui.so"
 "$FP" ligar >/dev/null
 ok "sem mimeapps.list: cria a seção" "grep -qx '\[Default Applications\]' '$XDG_CONFIG_HOME/mimeapps.list' && grep -qx 'inode/directory=folio.desktop' '$XDG_CONFIG_HOME/mimeapps.list'"
 "$FP" desligar >/dev/null

@@ -30,6 +30,18 @@ APPS = os.path.join(DATA, "applications")
 DBUS = os.path.join(DATA, "dbus-1/services")
 SERVICO = os.path.join(DBUS, "org.freedesktop.FileManager1.service")
 MIMEAPPS = os.path.join(CONFIG, "mimeapps.list")
+
+
+def listas_mime():
+    """Listas pessoais na ordem em que valem: a do desktop (o Omarchy cria
+    ~/.config/hyprland-mimeapps.list, lida antes de mimeapps.list), a geral,
+    e as antigas em ~/.local/share/applications."""
+    desktops = [d.strip().lower() for d in (os.environ.get("XDG_CURRENT_DESKTOP") or "hyprland").split(":") if d.strip()]
+    if "hyprland" not in desktops:
+        desktops.append("hyprland")
+    out = [os.path.join(CONFIG, f"{d}-mimeapps.list") for d in desktops] + [MIMEAPPS]
+    out += [os.path.join(APPS, f"{d}-mimeapps.list") for d in desktops] + [os.path.join(APPS, "mimeapps.list")]
+    return out
 ANTERIOR = os.path.join(STATE, "files-padrao.json")
 LANCADOR = os.path.join(CONFIG, "omarchy/gcp-folio/bin/folio")
 FOLIO_IDS = {"folio.desktop", "folio-chooser.desktop"}
@@ -92,9 +104,9 @@ def gravar(caminho, texto, modo=0o644):
     os.replace(tmp, caminho)
 
 
-def ler_mimeapps():
+def ler_mimeapps(caminho=MIMEAPPS):
     try:
-        with open(MIMEAPPS, encoding="utf-8") as f:
+        with open(caminho, encoding="utf-8") as f:
             return f.read().split("\n")
     except OSError:
         return []
@@ -111,9 +123,9 @@ def padrao_pastas(linhas):
     return None
 
 
-def definir_padrao(valor):
+def definir_padrao(valor, caminho=MIMEAPPS):
     """valor None retira a linha. Mexe só na chave inode/directory."""
-    linhas = ler_mimeapps()
+    linhas = ler_mimeapps(caminho)
     saida, secao, feito, achou_secao = [], None, False, False
     for l in linhas:
         s = l.strip()
@@ -142,7 +154,7 @@ def definir_padrao(valor):
     if novo.strip() and not novo.endswith("\n"):
         novo += "\n"
     if novo != "\n".join(linhas):
-        gravar(MIMEAPPS, novo)
+        gravar(caminho, novo)
         return True
     return False
 
@@ -176,6 +188,28 @@ def atualizar_banco():
     rodar(["update-desktop-database", APPS])
 
 
+def recarregar_dbus():
+    """O dbus-broker (padrão no Arch) só vê um serviço novo quando relê a
+    configuração; sem isso, o "Mostrar na pasta" seguia o antigo até sair da
+    sessão."""
+    if not rodar(["busctl", "--user", "call", "org.freedesktop.DBus", "/org/freedesktop/DBus",
+                  "org.freedesktop.DBus", "ReloadConfig"]):
+        rodar(["dbus-send", "--session", "--type=method_call", "--dest=org.freedesktop.DBus",
+               "/org/freedesktop/DBus", "org.freedesktop.DBus.ReloadConfig"])
+
+
+def ler_anterior():
+    try:
+        with open(ANTERIOR, encoding="utf-8") as f:
+            dados = json.load(f)
+    except (OSError, ValueError):
+        return None
+    listas = dict(dados.get("listas") or {})
+    if "pastas" in dados and MIMEAPPS not in listas:  # formato da 1.8.0
+        listas[MIMEAPPS] = dados["pastas"]
+    return listas
+
+
 def ligar():
     exe = folio_exec()
     if not exe:
@@ -186,14 +220,22 @@ def ligar():
     servico = f"{MARCA}\n[D-BUS Service]\nName=org.freedesktop.FileManager1\nExec={exe} --file-manager-service\n"
     if servico_atual() != servico:
         gravar(SERVICO, servico)
+        recarregar_dbus()
         mudou = True
-    # 2) Pastas abrem no Folio; guarda o padrão anterior uma única vez.
+    # 2) Pastas abrem no Folio em todas as listas pessoais que dizem algo sobre
+    #    elas (e sempre na geral); guarda o que cada uma dizia antes.
     os.makedirs(STATE, mode=0o700, exist_ok=True)
-    antes = padrao_pastas(ler_mimeapps())
-    if not os.path.exists(ANTERIOR):
-        gravar(ANTERIOR, json.dumps({"pastas": antes}) + "\n", 0o600)
-    if antes != "folio.desktop":
-        mudou |= definir_padrao("folio.desktop")
+    anterior = ler_anterior() or {}
+    for lista in listas_mime():
+        antes = padrao_pastas(ler_mimeapps(lista))
+        if lista != MIMEAPPS and antes is None:
+            continue
+        if antes != "folio.desktop":
+            anterior.setdefault(lista, antes)
+            mudou |= definir_padrao("folio.desktop", lista)
+        else:
+            anterior.setdefault(lista, antes)
+    gravar(ANTERIOR, json.dumps({"listas": anterior}, ensure_ascii=False) + "\n", 0o600)
     # 3) Outros gerenciadores: ocultos (cópia com Hidden=true), sem tocar em
     #    atalhos que o próprio usuário criou.
     ocultos = []
@@ -233,14 +275,12 @@ def desligar():
         integ = os.path.join(HOME, ".local/lib/gcp-folio/libgcp-folio-ui.so")
         if os.path.exists(integ) and os.access(LANCADOR, os.X_OK):
             gravar(SERVICO, f"[D-BUS Service]\nName=org.freedesktop.FileManager1\nExec={LANCADOR} --file-manager-service\n")
-    try:
-        with open(ANTERIOR, encoding="utf-8") as f:
-            antes = json.load(f).get("pastas")
-    except (OSError, ValueError):
-        antes = "sem-registro"
-    if antes != "sem-registro":
-        if padrao_pastas(ler_mimeapps()) == "folio.desktop" and antes != "folio.desktop":
-            mudou |= definir_padrao(antes)
+        recarregar_dbus()
+    anterior = ler_anterior()
+    if anterior is not None:
+        for lista, antes in anterior.items():
+            if padrao_pastas(ler_mimeapps(lista)) == "folio.desktop" and antes != "folio.desktop":
+                mudou |= definir_padrao(antes, lista)
         os.remove(ANTERIOR)
     if mudou:
         atualizar_banco()
@@ -251,6 +291,10 @@ def desligar():
 def diagnostico():
     padrao = rodar(["xdg-mime", "query", "default", PASTA]).strip() or padrao_pastas(ler_mimeapps())
     print(f"Pastas abrem com: {padrao or '(nenhum padrão)'}")
+    print("Listas pessoais (a primeira que disser vale):")
+    for lista in listas_mime():
+        if os.path.exists(lista):
+            print(f"  {lista}: {padrao_pastas(ler_mimeapps(lista)) or '(não diz)'}")
     print("Serviços \"Mostrar na pasta\" (o primeiro vale):")
     dirs = [DBUS] + [os.path.join(d, "dbus-1/services") for d in (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":")]
     for d in dirs:
@@ -272,7 +316,8 @@ def diagnostico():
     if outros:
         print("Outros gerenciadores de arquivos instalados:")
         for nome in outros:
-            estado = "oculto" if nosso(os.path.join(APPS, nome)) else "visível"
+            c = os.path.join(APPS, nome)
+            estado = "oculto" if nosso(c) else ("atalho próprio do usuário, não ocultado" if os.path.exists(c) else "visível")
             print(f"  {nome} ({estado})")
     return 0
 

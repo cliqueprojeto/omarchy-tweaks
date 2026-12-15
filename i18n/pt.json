@@ -27,7 +27,7 @@
   "feature.foco-clique.title": "Clique traz a janela para a frente",
   "feature.foco-clique.desc": "Clique em qualquer parte de uma janela, em qualquer monitor: ela recebe o foco e vem para a frente na hora, mantendo tamanho e estado. Passar o rato destaca sem tirar o foco, e as janelas nunca ficam presas.",
   "feature.alt-tab.title": "Alt+Tab pela ordem de uso",
-  "feature.alt-tab.desc": "Mantenha Alt e prima Tab para percorrer as janelas pela ordem de uso, nas áreas de trabalho visíveis de todos os monitores; solte Alt para escolher.",
+  "feature.alt-tab.desc": "Mantenha Alt e prima Tab para percorrer as janelas do monitor onde está o rato, pela ordem de uso; solte Alt para escolher. Shift percorre ao contrário.",
   "feature.alt-tab-mac.title": "⌘+Tab, como no Mac",
   "feature.alt-tab-mac.desc": "Super+Tab (⌘+Tab) faz o mesmo que Alt+Tab. Trocar de área de trabalho continua em Super+1…9.",
   "feature.wall-janelas.title": "Wall de janelas no plugin",

@@ -341,15 +341,23 @@ end
 local SEQUENCE_MS = 1200
 local HOLD_POLL_MS = 120
 
-local function visible_windows()
+-- O monitor onde está o mouse (ou, sem essa leitura, o da janela ativa).
+local function pointer_monitor()
+  local px, py = vec(safe(hl.get_cursor_pos))
+  local monitor = px and monitor_at(px, py)
+  if monitor then return monitor end
+  local active = safe(hl.get_active_window)
+  return active and active.monitor
+end
+
+-- As janelas do monitor da sequência, na ordem em que aparecem.
+local function visible_windows(monitor)
   local by_address, ordered = {}, {}
-  for _, monitor in ipairs(safe(hl.get_monitors) or {}) do
-    for _, window in ipairs((monitor_windows(monitor))) do
-      local address = window.address
-      if address and not by_address[address] then
-        by_address[address] = window
-        ordered[#ordered + 1] = window
-      end
+  for _, window in ipairs((monitor_windows(monitor))) do
+    local address = window.address
+    if address and not by_address[address] then
+      by_address[address] = window
+      ordered[#ordered + 1] = window
     end
   end
   return by_address, ordered
@@ -400,10 +408,17 @@ end
 local function cycle(reverse)
   local current = safe(hl.get_active_window)
   local address = current and current.address
-  local windows, ordered = visible_windows()
+  local continuing = sequence and sequence.target == address
+  -- Só as janelas do monitor onde está o mouse; durante a sequência, o mesmo
+  -- monitor, mesmo que o mouse saia dele.
+  local monitor = continuing and sequence.monitor or pointer_monitor()
+  local windows, ordered = visible_windows(monitor)
   if #ordered == 0 then return end
+  -- A janela ativa em outro monitor não conta: o primeiro toque vai à
+  -- janela usada por último neste.
+  if not windows[address] then address = nil end
 
-  if not sequence or sequence.target ~= address then
+  if not continuing then
     table.sort(ordered, by_recent_use)
     local addresses = {}
     local index = reverse and 1 or #ordered
@@ -413,7 +428,7 @@ local function cycle(reverse)
     end
     -- Sem janela ativa (área vazia), o primeiro toque vai à mais recente.
     if not address then index = reverse and 1 or #ordered end
-    sequence = { addresses = addresses, index = index }
+    sequence = { addresses = addresses, index = index, monitor = monitor }
   end
 
   local selected = sequence
@@ -430,7 +445,7 @@ local function cycle(reverse)
         if can_front(focused) and not overlay_open() then bring_front(focused) end
         -- O objeto da sequência identifica este toque, mesmo quando outro
         -- toque selecionar o mesmo endereço depois de completar a volta.
-        sequence = { addresses = addresses, index = selected.index, target = target }
+        sequence = { addresses = addresses, index = selected.index, target = target, monitor = monitor }
         watch_sequence(sequence)
         return
       end
