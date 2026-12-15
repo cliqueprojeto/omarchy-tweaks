@@ -111,5 +111,7 @@
   "update.busy": "A atualizar…",
   "update.desc": "Tem a versão %1. A atualização é transferida, verificada e aplicada sem reinstalar.",
   "update.install": "Atualizar",
-  "update.failed": "A atualização falhou. Tente mais tarde."
+  "update.failed": "A atualização falhou. Tente mais tarde.",
+  "feature.files-padrao.title": "Ficheiros em todo o sistema",
+  "feature.files-padrao.desc": "Pastas e \"Mostrar na pasta\" de qualquer aplicação (Chrome, Firefox, editores) abrem no Ficheiros com todos os ajustes. Os outros gestores de ficheiros instalados ficam ocultos, sem serem removidos."
 }

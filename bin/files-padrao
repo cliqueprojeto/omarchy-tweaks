@@ -1,0 +1,290 @@
+#!/usr/bin/env -S python3 -I
+"""Omarchy Tweaks: o Files (Folio) como único gerenciador de arquivos.
+
+Uso:
+  files-padrao ligar        Folio abre pastas e "Mostrar na pasta" de qualquer app
+  files-padrao desligar     devolve tudo como estava antes
+  files-padrao diagnostico  mostra quem abre pastas hoje
+
+Ligado, faz três coisas, só na conta do usuário:
+  1. o serviço D-Bus org.freedesktop.FileManager1 ("Mostrar na pasta" do
+     Chrome, Firefox, VS Code, portais) inicia o Folio, com os ajustes;
+  2. o Folio passa a abrir pastas (tipo inode/directory) em mimeapps.list;
+  3. os outros gerenciadores de arquivos instalados ficam ocultos e deixam de
+     ser oferecidos para abrir pastas (Hidden=true numa cópia em
+     ~/.local/share/applications; os pacotes não são tocados).
+Cada arquivo criado leva a marca abaixo, e desligar retira só o que tem a marca.
+"""
+import configparser
+import json
+import os
+import subprocess
+import sys
+
+MARCA = "# Omarchy Tweaks: files-padrao"
+HOME = os.path.expanduser("~")
+CONFIG = os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config")
+DATA = os.environ.get("XDG_DATA_HOME") or os.path.join(HOME, ".local/share")
+STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.join(HOME, ".local/state"), "omarchy-tweaks")
+APPS = os.path.join(DATA, "applications")
+DBUS = os.path.join(DATA, "dbus-1/services")
+SERVICO = os.path.join(DBUS, "org.freedesktop.FileManager1.service")
+MIMEAPPS = os.path.join(CONFIG, "mimeapps.list")
+ANTERIOR = os.path.join(STATE, "files-padrao.json")
+LANCADOR = os.path.join(CONFIG, "omarchy/gcp-folio/bin/folio")
+FOLIO_IDS = {"folio.desktop", "folio-chooser.desktop"}
+PASTA = "inode/directory"
+
+
+def pastas_sistema():
+    dirs = os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share"
+    extra = [os.path.join(DATA, "flatpak/exports/share"), "/var/lib/flatpak/exports/share"]
+    vistos = []
+    for d in dirs.split(":") + extra:
+        d = os.path.join(d, "applications")
+        if d and os.path.isdir(d) and os.path.realpath(d) != os.path.realpath(APPS) and d not in vistos:
+            vistos.append(d)
+    return vistos
+
+
+def ler_entrada(caminho):
+    p = configparser.RawConfigParser(interpolation=None, strict=False)
+    p.optionxform = str
+    try:
+        with open(caminho, encoding="utf-8", errors="replace") as f:
+            p.read_file(f)
+        return dict(p["Desktop Entry"])
+    except Exception:
+        return None
+
+
+def nosso(caminho):
+    try:
+        with open(caminho, encoding="utf-8", errors="replace") as f:
+            return MARCA in f.read(4096)
+    except OSError:
+        return False
+
+
+def outros_gerenciadores():
+    """Atalhos de gerenciadores de arquivos (menos o Folio): id -> caminho."""
+    achados = {}
+    for d in pastas_sistema():
+        for nome in sorted(os.listdir(d)):
+            if not nome.endswith(".desktop") or nome in FOLIO_IDS or nome in achados:
+                continue
+            e = ler_entrada(os.path.join(d, nome))
+            if not e or e.get("Type", "Application") != "Application":
+                continue
+            cats = e.get("Categories", "").split(";")
+            mimes = e.get("MimeType", "").split(";")
+            if "FileManager" in cats and PASTA in mimes:
+                achados[nome] = os.path.join(d, nome)
+    return achados
+
+
+def gravar(caminho, texto, modo=0o644):
+    os.makedirs(os.path.dirname(caminho), exist_ok=True)
+    tmp = caminho + ".novo"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(texto)
+    os.chmod(tmp, modo)
+    os.replace(tmp, caminho)
+
+
+def ler_mimeapps():
+    try:
+        with open(MIMEAPPS, encoding="utf-8") as f:
+            return f.read().split("\n")
+    except OSError:
+        return []
+
+
+def padrao_pastas(linhas):
+    secao = None
+    for l in linhas:
+        s = l.strip()
+        if s.startswith("["):
+            secao = s
+        elif secao == "[Default Applications]" and s.split("=", 1)[0].strip() == PASTA:
+            return s.split("=", 1)[1].strip()
+    return None
+
+
+def definir_padrao(valor):
+    """valor None retira a linha. Mexe só na chave inode/directory."""
+    linhas = ler_mimeapps()
+    saida, secao, feito, achou_secao = [], None, False, False
+    for l in linhas:
+        s = l.strip()
+        if s.startswith("["):
+            if secao == "[Default Applications]" and not feito and valor:
+                saida.append(f"{PASTA}={valor}")
+                feito = True
+            secao = s
+            achou_secao = achou_secao or s == "[Default Applications]"
+        elif secao == "[Default Applications]" and s.split("=", 1)[0].strip() == PASTA:
+            if valor and not feito:
+                saida.append(f"{PASTA}={valor}")
+                feito = True
+            continue
+        saida.append(l)
+    if valor and not feito:
+        if secao == "[Default Applications]":
+            while saida and saida[-1] == "":
+                saida.pop()
+            saida += [f"{PASTA}={valor}", ""]
+        elif not achou_secao:
+            if saida and saida[-1] != "":
+                saida.append("")
+            saida += ["[Default Applications]", f"{PASTA}={valor}", ""]
+    novo = "\n".join(saida)
+    if novo.strip() and not novo.endswith("\n"):
+        novo += "\n"
+    if novo != "\n".join(linhas):
+        gravar(MIMEAPPS, novo)
+        return True
+    return False
+
+
+def folio_exec():
+    if os.access(LANCADOR, os.X_OK):
+        return LANCADOR
+    for c in ("/usr/bin/folio", "/usr/local/bin/folio"):
+        if os.access(c, os.X_OK):
+            return c
+    return None
+
+
+def servico_atual():
+    try:
+        with open(SERVICO, encoding="utf-8") as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def rodar(cmd):
+    """Saída do comando, ou "" se ele não existir ou falhar."""
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def atualizar_banco():
+    rodar(["update-desktop-database", APPS])
+
+
+def ligar():
+    exe = folio_exec()
+    if not exe:
+        print("Folio não encontrado.", file=sys.stderr)
+        return 1
+    mudou = False
+    # 1) "Mostrar na pasta": o serviço é sempre nosso, nunca a cópia de outro app.
+    servico = f"{MARCA}\n[D-BUS Service]\nName=org.freedesktop.FileManager1\nExec={exe} --file-manager-service\n"
+    if servico_atual() != servico:
+        gravar(SERVICO, servico)
+        mudou = True
+    # 2) Pastas abrem no Folio; guarda o padrão anterior uma única vez.
+    os.makedirs(STATE, mode=0o700, exist_ok=True)
+    antes = padrao_pastas(ler_mimeapps())
+    if not os.path.exists(ANTERIOR):
+        gravar(ANTERIOR, json.dumps({"pastas": antes}) + "\n", 0o600)
+    if antes != "folio.desktop":
+        mudou |= definir_padrao("folio.desktop")
+    # 3) Outros gerenciadores: ocultos (cópia com Hidden=true), sem tocar em
+    #    atalhos que o próprio usuário criou.
+    ocultos = []
+    for nome, origem in outros_gerenciadores().items():
+        destino = os.path.join(APPS, nome)
+        if os.path.exists(destino) and not nosso(destino):
+            continue
+        texto = f"{MARCA} (oculto; desligue \"Files em todo o sistema\" para voltar)\n[Desktop Entry]\nType=Application\nName={nome[:-8]}\nHidden=true\n"
+        try:
+            with open(destino, encoding="utf-8") as f:
+                igual = f.read() == texto
+        except OSError:
+            igual = False
+        if not igual:
+            gravar(destino, texto)
+            mudou = True
+        ocultos.append(nome)
+    if mudou:
+        atualizar_banco()
+        print("files-padrao" + (f" (ocultos: {', '.join(ocultos)})" if ocultos else ""))
+    return 0
+
+
+def desligar():
+    mudou = False
+    if os.path.isdir(APPS):
+        for nome in os.listdir(APPS):
+            c = os.path.join(APPS, nome)
+            if nome.endswith(".desktop") and nosso(c):
+                os.remove(c)
+                mudou = True
+    # O serviço D-Bus volta a ser o das integrações do Files (instalar.sh),
+    # que também inicia o Folio; sem elas, o do sistema.
+    if servico_atual() and MARCA in servico_atual():
+        os.remove(SERVICO)
+        mudou = True
+        integ = os.path.join(HOME, ".local/lib/gcp-folio/libgcp-folio-ui.so")
+        if os.path.exists(integ) and os.access(LANCADOR, os.X_OK):
+            gravar(SERVICO, f"[D-BUS Service]\nName=org.freedesktop.FileManager1\nExec={LANCADOR} --file-manager-service\n")
+    try:
+        with open(ANTERIOR, encoding="utf-8") as f:
+            antes = json.load(f).get("pastas")
+    except (OSError, ValueError):
+        antes = "sem-registro"
+    if antes != "sem-registro":
+        if padrao_pastas(ler_mimeapps()) == "folio.desktop" and antes != "folio.desktop":
+            mudou |= definir_padrao(antes)
+        os.remove(ANTERIOR)
+    if mudou:
+        atualizar_banco()
+        print("files-padrao")
+    return 0
+
+
+def diagnostico():
+    padrao = rodar(["xdg-mime", "query", "default", PASTA]).strip() or padrao_pastas(ler_mimeapps())
+    print(f"Pastas abrem com: {padrao or '(nenhum padrão)'}")
+    print("Serviços \"Mostrar na pasta\" (o primeiro vale):")
+    dirs = [DBUS] + [os.path.join(d, "dbus-1/services") for d in (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":")]
+    for d in dirs:
+        if not os.path.isdir(d):
+            continue
+        for nome in sorted(os.listdir(d)):
+            c = os.path.join(d, nome)
+            try:
+                txt = open(c, encoding="utf-8", errors="replace").read()
+            except OSError:
+                continue
+            if "Name=org.freedesktop.FileManager1" in txt:
+                exe = next((l.split("=", 1)[1] for l in txt.splitlines() if l.startswith("Exec=")), "?")
+                print(f"  {c}\n    → {exe}")
+    dono = rodar(["busctl", "--user", "status", "org.freedesktop.FileManager1"])
+    linha = next((l for l in dono.splitlines() if l.startswith("Comm=") or l.startswith("CommandLine=")), None)
+    print(f"Em execução agora: {linha.split('=', 1)[1] if linha else '(ninguém)'}")
+    outros = outros_gerenciadores()
+    if outros:
+        print("Outros gerenciadores de arquivos instalados:")
+        for nome in outros:
+            estado = "oculto" if nosso(os.path.join(APPS, nome)) else "visível"
+            print(f"  {nome} ({estado})")
+    return 0
+
+
+def main():
+    cmd = sys.argv[1] if len(sys.argv) > 1 else ""
+    acoes = {"ligar": ligar, "desligar": desligar, "diagnostico": diagnostico}
+    if cmd not in acoes:
+        print(__doc__.strip().split("\n\n")[1], file=sys.stderr)
+        return 2
+    return acoes[cmd]()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -11,6 +11,7 @@
 #   gcp-explorador desinstalar              retira as partes de sistema e volta ao padrão
 #   gcp-explorador mapear-dialogos [--json] lista diálogos abertos fora do padrão
 #   gcp-explorador verificar                confere a instalação
+#   gcp-explorador pastas                   mostra quem abre pastas e "Mostrar na pasta"
 #   gcp-explorador atualizacoes verificar   procura uma versão nova (uma vez por dia)
 #   gcp-explorador atualizar                instala a versão nova, sem desinstalar
 #   gcp-explorador encaixe-menu <endereço>  seletor de layouts de encaixe da janela
@@ -224,6 +225,16 @@ aplicar_acoes() { # aplicar_acoes true|false
   return 0
 }
 
+# Files em todo o sistema: o Folio abre pastas e "Mostrar na pasta" de qualquer
+# aplicativo, e os outros gerenciadores de arquivos ficam ocultos (bin/files-padrao).
+aplicar_padrao() { # aplicar_padrao true|false
+  local auxiliar="$LIB/files-padrao"
+  [[ -x $auxiliar ]] || auxiliar="$HERE/files-padrao"
+  [[ -x $auxiliar ]] || return 0
+  "$auxiliar" "$( [[ $1 == true ]] && echo ligar || echo desligar )" 2>/dev/null | head -1 | cut -d' ' -f1
+  return 0
+}
+
 cmd_sincronizar() {
   local quieto=0 e ef ativo feitos=()
   [[ ${1:-} == --quieto ]] && quieto=1
@@ -237,6 +248,7 @@ cmd_sincronizar() {
   r=$(aplicar_gtk "$(jq -r '.["dialogos-tema"]' <<<"$ef")") && [[ -n $r ]] && feitos+=("$r")
   r=$(aplicar_wall "$(jq -r '.["wall-janelas"]' <<<"$ef")") && [[ -n $r ]] && feitos+=("$r")
   r=$(aplicar_acoes "$(jq -r '.["acoes-rapidas"]' <<<"$ef")") && [[ -n $r ]] && feitos+=("$r")
+  r=$(aplicar_padrao "$(jq -r '.["files-padrao"]' <<<"$ef")") && [[ -n $r ]] && feitos+=("$r")
   r=$(aplicar_atalhos "$ativo") && [[ -n $r ]] && feitos+=($r)
   r=$(aplicar_dock "$(jq -r '(.["dock-contadores"] == true or .["dock-previas"] == true) and .["plugin-ativo"] != false' <<<"$ef")") && [[ -n $r ]] && feitos+=("$r")
   (( quieto )) || echo "Sincronizado (plugin $( [[ $ativo == true ]] && echo habilitado || echo inativo ))${feitos:+: ${feitos[*]}}"
@@ -416,6 +428,7 @@ cmd_instalar() {
       cmp -s "$fonte/bin/gcp-explorador" "$LIB/gcp-explorador" &&
       cmp -s "$fonte/catalogo.json" "$LIB/catalogo.json" &&
       cmp -s "$fonte/bin/acoes-rapidas" "$LIB/acoes-rapidas" &&
+      cmp -s "$fonte/bin/files-padrao" "$LIB/files-padrao" &&
       cmp -s "$fonte/sistema/hypr/gcp-explorador.lua" "$HYPR/gcp-explorador.lua" &&
       cmd_verificar >/dev/null 2>&1 &&
       { (( sem_folio )) || ! folio_src=$(folio_fonte "$fonte") || folio_atual "$folio_src"; }; then
@@ -432,6 +445,7 @@ cmd_instalar() {
     install -m644 "$fonte/sistema/hypr/gcp-explorador.lua" "$LIB/gcp-explorador.lua"
     install -m755 "$fonte/bin/tema-gtk" "$LIB/tema-gtk"
     install -m755 "$fonte/bin/acoes-rapidas" "$LIB/acoes-rapidas"
+    install -m755 "$fonte/bin/files-padrao" "$LIB/files-padrao"
   fi
   ln -sfn "$LIB/gcp-explorador" "$HOME/.local/bin/gcp-explorador"
   # 2) Hyprland: módulo e carregamento no fim de bindings.lua.
@@ -483,6 +497,7 @@ cmd_desinstalar() {
   aplicar_gtk false >/dev/null
   aplicar_dock false >/dev/null
   aplicar_acoes false >/dev/null
+  aplicar_padrao false >/dev/null
   rm -f "$GTK_HOOK"
   if [[ -f $BINDINGS ]]; then
     sed -i '/^-- .*Omarchy Tweaks\|^-- .*Explorador e Janelas/d; /^require("hypr\.gcp-explorador")$/d' "$BINDINGS"
@@ -763,10 +778,11 @@ case "${1:-estado}" in
   desinstalar) shift; cmd_desinstalar "$@" ;;
   mapear-dialogos) shift; cmd_mapear "$@" ;;
   verificar) shift; cmd_verificar "$@" ;;
+  pastas) a="$LIB/files-padrao"; [[ -x $a ]] || a="$HERE/files-padrao"; "$a" diagnostico ;;
   encaixe-menu) shift; cmd_encaixe_menu "$@" ;;
   atualizacoes) shift; cmd_atualizacoes "$@" ;;
   atualizar) shift; cmd_atualizar "$@" ;;
   encaixar) shift; cmd_encaixar "$@" ;;
-  -h|--help|ajuda) sed -n '2,19p' "$SELF" | sed 's/^# \{0,1\}//' ;;
+  -h|--help|ajuda) sed -n '2,20p' "$SELF" | sed 's/^# \{0,1\}//' ;;
   *) echo "Comando desconhecido: $1 (veja gcp-explorador --help)" >&2; exit 2 ;;
 esac

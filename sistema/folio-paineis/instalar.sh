@@ -17,7 +17,7 @@ REQUIRE='require("hypr.gcp-folio")'
 
 qml=(GcpTagMenu.qml GcpTagResults.qml GcpListHeader.qml GcpFolderTabs.qml GcpColorDialog.qml GcpPermissionsDialog.qml GcpIconDialog.qml)
 assinatura() {
-  (cd "$P" && sha256sum -- gcp-folio-ui.cpp gcp-folio-ui.map gcp-folio-tags.h gcp-folio-files.h gcp-folio-recursos.h gerar-ui.py folio "${qml[@]}") \
+  (cd "$P" && sha256sum -- gcp-folio-ui.cpp gcp-folio-ui.map gcp-folio-tags.h gcp-folio-files.h gcp-folio-recursos.h gerar-ui.py folio instalar.sh "${qml[@]}") \
     | sha256sum | cut -d ' ' -f 1
 }
 if [[ ${1:-} == --assinatura ]]; then
@@ -120,11 +120,18 @@ grep -qxF "$REQUIRE" "$HYPRLAND" || printf '\n-- Omarchy Tweaks: Files (Folio) c
 
 # 3) Serviços D-Bus do Folio (gerenciador de arquivos e seletor do portal).
 install -d "$DBUSDIR"
-for svc in org.freedesktop.FileManager1.service org.freedesktop.impl.portal.desktop.folio.service; do
-  src="/usr/share/dbus-1/services/$svc"
-  [[ -f $src ]] || continue
-  sed "s|^Exec=/usr/bin/folio|Exec=$BINDIR/folio|; s|^Exec=folio|Exec=$BINDIR/folio|" "$src" >"$DBUSDIR/$svc"
-done
+# "Mostrar na pasta" (org.freedesktop.FileManager1): gerado, nunca copiado. O
+# Folio 0.8.7 instala o dele como org.omarchy.folio.FileManager1.service, e o
+# nome antigo pertence a outros gerenciadores (Nautilus, Thunar), que abririam
+# no lugar do Folio. Se "Files em todo o sistema" já criou o seu, ele fica.
+if ! grep -qs '^# Omarchy Tweaks: files-padrao' "$DBUSDIR/org.freedesktop.FileManager1.service"; then
+  printf '[D-BUS Service]\nName=org.freedesktop.FileManager1\nExec=%s --file-manager-service\n' "$BINDIR/folio" \
+    >"$DBUSDIR/org.freedesktop.FileManager1.service"
+fi
+svc=org.freedesktop.impl.portal.desktop.folio.service
+if [[ -f /usr/share/dbus-1/services/$svc ]]; then
+  sed "s|^Exec=/usr/bin/folio|Exec=$BINDIR/folio|; s|^Exec=folio|Exec=$BINDIR/folio|" "/usr/share/dbus-1/services/$svc" >"$DBUSDIR/$svc"
+fi
 
 # 4) Lançador de aplicativos, dock e gtk-launch: atalhos com o caminho completo,
 #    para valer também em processos abertos antes da mudança no PATH.

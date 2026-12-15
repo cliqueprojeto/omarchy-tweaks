@@ -108,6 +108,14 @@
       "item": 15
     },
     {
+      "id": "files-padrao",
+      "secao": "explorador",
+      "icone": "󰉋",
+      "alvo": "folio",
+      "padrao": true,
+      "item": 18
+    },
+    {
       "id": "foco-clique",
       "secao": "janelas",
       "icone": "󰳽",

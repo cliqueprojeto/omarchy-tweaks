@@ -38,6 +38,7 @@ para ligar ou desligar, com as cores do tema aplicado.
 | Permissões rápidas | Ler, Escrever e Executar por Dono, Grupo e Outros, mais as colunas Permissões e Dono. |
 | Colunas e ordenação | Inclua, remova, reordene e ordene colunas. O arranjo vale para todas as janelas. |
 | Ações rápidas no Files | Clique direito em arquivos mostra direto no menu, com os ícones, as ações rápidas dos aplicativos instalados (menus de serviço do KDE/Dolphin, ações do Nemo e do file-manager-actions, ações do Thunar, scripts do Nautilus/Nemo/Caja), só as que servem para os tipos selecionados. |
+| Files em todo o sistema | Pastas e *Mostrar na pasta* de qualquer aplicativo (Chrome, Firefox, editores, portais) abrem no Files, com todos os ajustes. Os outros gerenciadores de arquivos instalados ficam ocultos no lançador e em *Abrir com*, sem serem desinstalados; desligado, eles voltam com o padrão anterior. |
 | Clique traz a janela para a frente | Um clique em qualquer parte da janela, em qualquer monitor, dá o foco e traz para a frente. O mouse continua chegando às janelas de trás (rolagem, destaque), então nenhuma janela fica travada. |
 | Alt+Tab pela ordem de uso | Segure Alt e aperte Tab para percorrer as janelas pela ordem de uso, nas áreas de trabalho visíveis em todos os monitores; solte Alt para escolher. Um clique reinicia a sequência. **Super+Tab** faz o mesmo, como o ⌘+Tab do Mac. |
 | Janelas flutuantes livres | Numa área de trabalho no modo flutuante, as janelas nunca viram rolagem ou mosaico. Arraste até a borda esquerda ou direita para ocupar metade da tela, até um canto para um quarto, ou até o topo para maximizar; ao arrastar de volta, ela recupera o tamanho. O botão de mosaico da barra de título (e **Super+T**) abre os **layouts de encaixe** como no Windows 11, com animação, e a janela continua flutuante. |
@@ -79,6 +80,7 @@ São estas:
 - o módulo `~/.config/hypr/gcp-explorador.lua`;
 - a unidade `gcp-explorador.path`, que aplica o estado quando o plugin é habilitado, desabilitado ou removido;
 - o temporizador diário `gcp-explorador-atualizacoes.timer`, que procura versões novas (só com *Avisar de atualizações* ligado);
+- com *Files em todo o sistema*: a linha `inode/directory` em `~/.config/mimeapps.list`, o serviço `org.freedesktop.FileManager1` ("Mostrar na pasta") e cópias ocultas dos atalhos de outros gerenciadores de arquivos (`gcp-explorador pastas` mostra o estado);
 - o plugin do Folio `~/.local/share/folio/plugins/omarchy-tweaks-acoes/`, gerado com as ações rápidas dos aplicativos instalados;
 - o atalho em Aplicativos e o item em Configurar;
 - a interface do Files, vinda de `sistema/folio-paineis`.

@@ -43,7 +43,8 @@ Developed by **[Bruno Albertini](https://github.com/cliqueprojeto/)**.
   - folder colors and custom folder icons;
   - draggable dividers and configurable list columns;
   - quick permissions, and a "hide extensions" button;
-  - the right-click menu shows the quick actions of your installed apps, with their icons.
+  - the right-click menu shows the quick actions of your installed apps, with their icons;
+  - Files everywhere: folders and "Show in folder" from Chrome or any app open in Files, never in another file manager.
 - **Windows that behave:**
   - a click anywhere on a window, on any monitor, focuses it and brings it to the front;
   - focus stays where you click; focus-follows-mouse is optional;
@@ -96,6 +97,7 @@ click opens *Open windows*. Every row below is a switch in the **Features** tab.
 | <img src="assets/readme/ic-permissoes.png" width="30" alt=""> | **Quick permissions** | Right-click › *Permissions…*: Owner, Group and Others with Read/Write/Execute, quick presets, and **Remove**. Adds Permissions and Owner columns to the list view. |
 | <img src="assets/readme/ic-colunas.png" width="30" alt=""> | **Columns and sorting** | In list view, add, remove, reorder and sort columns (Type, Created, Modified…). The layout applies to every window. |
 | <img src="assets/readme/ic-acoes-rapidas.png" width="30" alt=""> | **Quick actions in Files** | Right-click files to see the quick actions your installed apps provide, straight in the menu with their icons, not hidden in a submenu. It reads KDE/Dolphin service menus, Nemo actions, file-manager actions, Thunar custom actions and Nautilus/Nemo/Caja scripts, and only shows actions that fit the selected file types. |
+| <img src="assets/readme/ic-files-padrao.png" width="30" alt=""> | **Files everywhere** | Folders and *Show in folder* from any app (Chrome, Firefox, code editors, portals) open in Files, with all the tweaks. Other file managers you have installed are hidden from the launcher and from *Open with*, without uninstalling them; switch it off and they come back, with your previous default. |
 | <img src="assets/readme/ic-lixeira.png" width="30" alt=""> | **Mounted drives** | On drives without a trash (cloud drives mounted with FUSE, network shares), *Delete* asks once and deletes for good instead of failing with "couldn't move to the trash". *Delete Permanently…* is always in the menu. |
 
 <p><img src="assets/readme/h-janelas.png" height="38" alt="Windows"></p>
@@ -187,6 +189,7 @@ the first time, under `~/.local/state/omarchy-tweaks/backups/`.
 | `~/.local/lib/gcp-explorador/`, `~/.local/bin/gcp-explorador` | Command-line helper | Applies the switches |
 | `~/.config/systemd/user/gcp-explorador.{path,service}` | User unit | Follows enable, disable and remove of the plugin |
 | `~/.config/systemd/user/gcp-explorador-atualizacoes.{timer,service}` | Daily user timer | Checks for a new version (only with *Notify about updates* on) |
+| `~/.config/mimeapps.list` (the `inode/directory` line), `~/.local/share/dbus-1/services/org.freedesktop.FileManager1.service` and hidden copies of other file managers' entries in `~/.local/share/applications/` | Files as the only file manager | Folders and *Show in folder* open in Files. Switching it off restores your previous default. |
 | `~/.local/share/folio/plugins/omarchy-tweaks-acoes/` | A Folio plugin, generated | The quick actions of your installed apps in the Files menu |
 | `~/.local/share/applications/omarchy-tweaks.desktop` and the icon | Launcher entry | *Omarchy Tweaks* in the app launcher |
 | `~/.config/omarchy/extensions/omarchy-menu.jsonc` | One menu entry | *Setup › Omarchy Tweaks* |
@@ -221,6 +224,7 @@ omarchy-shell omarchy-tweaks recursos|janelas|cores   # open on a given tab
 gcp-explorador estado                                 # list every feature and its state
 gcp-explorador definir foco-passar off                # switch a feature from the terminal
 gcp-explorador verificar                              # check the installation
+gcp-explorador pastas                                 # which app opens folders and "Show in folder"
 gcp-explorador atualizacoes verificar --forcar        # look for a new version now
 gcp-explorador atualizar                              # install the new version
 ~/.local/lib/gcp-explorador/acoes-rapidas listar      # list the quick actions found
