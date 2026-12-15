@@ -70,7 +70,7 @@ bash omarchy-tweaks-<versão>-instalador.run --remover # desinstala
 
 **Pelo Omarchy, com um repositório git:** `omarchy plugin add https://github.com/cliqueprojeto/omarchy-tweaks --enable`.
 
-**Atualizar:** quando sai uma versão nova, chega uma notificação; abra o painel e clique em **Atualizar**.
+**Atualizar:** quando sai uma versão nova, chega uma notificação; abra o painel e clique em **Atualizar**. O botão *Verificar atualizações*, no rodapé do painel, procura na hora.
 Vale para as duas formas de instalação e mantém as suas escolhas. No terminal: `gcp-explorador atualizar`.
 
 Ao carregar, o plugin instala sozinho as partes de sistema na conta do usuário, sem tocar em `/usr`.

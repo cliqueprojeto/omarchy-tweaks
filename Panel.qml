@@ -122,6 +122,12 @@ Panel {
     id: updateCheck
     command: [root.cli, "atualizacoes", "verificar"]
   }
+  // Botão "Verificar atualizações": pedido explícito, procura na hora.
+  Process {
+    id: manualCheck
+    command: [root.cli, "atualizacoes", "verificar", "--forcar"]
+    stdout: StdioCollector { onStreamFinished: { root.mapText = text.trim() || strings.t("update.checkFailed"); root.busy = false } }
+  }
   Process {
     id: installer
     command: [root.cli, "instalar"]
@@ -498,6 +504,14 @@ Panel {
             tooltipText: strings.t("action.check.tip")
             bordered: true
             onClicked: { root.busy = true; root.mapText = ""; checker.running = true }
+          }
+          Button {
+            iconText: "󰚰"
+            text: strings.t("action.updates")
+            tooltipText: strings.t("action.updates.tip")
+            bordered: true
+            enabled: !root.updating
+            onClicked: { root.busy = true; root.mapText = ""; manualCheck.running = true }
           }
         }
         PlainLabel {

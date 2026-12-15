@@ -169,7 +169,7 @@ After installing, close every Files window and open Files again so the file mana
 <a id="update-and-remove"></a>
 <p><img src="assets/readme/h-atualizar.png" height="44" alt="Update and remove"></p>
 
-- **Update:** when a new version is out you get a notification; open the panel and press **Update**. It works for both kinds of install (plugin marketplace and installer) and keeps your settings. From a terminal: `gcp-explorador atualizar`, or `omarchy plugin update albertini.omarchy-tweaks`.
+- **Update:** when a new version is out you get a notification; open the panel and press **Update**. *Check for updates*, at the bottom of the panel, looks for one right away. It works for both kinds of install (plugin marketplace and installer) and keeps your settings. From a terminal: `gcp-explorador atualizar`, or `omarchy plugin update albertini.omarchy-tweaks`.
 - **Turn off:** *Setup › Plugins* › Omarchy Tweaks. Every feature switches off at once, and Hyprland, Files and the bar go back to their defaults.
 - **Remove:** *Setup › Plugins* › Remove, or `bash omarchy-tweaks-<version>-instalador.run --remover`.
   - Removing takes out every integration listed below.

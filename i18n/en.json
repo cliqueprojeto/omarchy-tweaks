@@ -113,5 +113,8 @@
   "update.install": "Update",
   "update.failed": "The update failed. Try again later.",
   "feature.files-padrao.title": "Files everywhere",
-  "feature.files-padrao.desc": "Folders and \"Show in folder\" from any app (Chrome, Firefox, editors) open in Files with all the tweaks. Other file managers you have installed are hidden, without removing them."
+  "feature.files-padrao.desc": "Folders and \"Show in folder\" from any app (Chrome, Firefox, editors) open in Files with all the tweaks. Other file managers you have installed are hidden, without removing them.",
+  "action.updates": "Check for updates",
+  "action.updates.tip": "Look for a new version of Omarchy Tweaks now",
+  "update.checkFailed": "Couldn't reach GitHub. Try again later."
 }

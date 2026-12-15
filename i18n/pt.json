@@ -113,5 +113,8 @@
   "update.install": "Atualizar",
   "update.failed": "A atualização falhou. Tente mais tarde.",
   "feature.files-padrao.title": "Ficheiros em todo o sistema",
-  "feature.files-padrao.desc": "Pastas e \"Mostrar na pasta\" de qualquer aplicação (Chrome, Firefox, editores) abrem no Ficheiros com todos os ajustes. Os outros gestores de ficheiros instalados ficam ocultos, sem serem removidos."
+  "feature.files-padrao.desc": "Pastas e \"Mostrar na pasta\" de qualquer aplicação (Chrome, Firefox, editores) abrem no Ficheiros com todos os ajustes. Os outros gestores de ficheiros instalados ficam ocultos, sem serem removidos.",
+  "action.updates": "Procurar atualizações",
+  "action.updates.tip": "Procura agora uma versão nova do Omarchy Tweaks",
+  "update.checkFailed": "Não foi possível contactar o GitHub. Tente mais tarde."
 }
