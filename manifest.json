@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "albertini.omarchy-tweaks",
   "name": "Omarchy Tweaks",
-  "version": "1.8.2",
+  "version": "1.8.3",
   "author": "Bruno Albertini",
   "license": "MIT",
   "description": "Tweaks for Omarchy in one panel: Files tabs, folder colors and icons, permissions and columns; click-to-front, hover focus and recent-use Alt+Tab; a window wall; dialogs in your theme; and a color studio. Every feature has its own switch.",

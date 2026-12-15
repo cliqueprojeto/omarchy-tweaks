@@ -115,6 +115,8 @@
   "update.busy": "Updating…",
   "update.desc": "You have version %1. The update is downloaded, verified and applied without reinstalling.",
   "update.install": "Update",
+  "update.installVersion": "Update to %1",
+  "update.installVersion.tip": "Download, verify and install the new version now, without reinstalling",
   "update.failed": "The update failed. Try again later.",
   "feature.files-padrao.title": "Files everywhere",
   "feature.files-padrao.desc": "Folders and \"Show in folder\" from any app (Chrome, Firefox, editors) open in Files with all the tweaks. Other file managers you have installed are hidden, without removing them.",

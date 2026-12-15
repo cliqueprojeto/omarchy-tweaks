@@ -115,8 +115,20 @@ Panel {
   Process {
     id: updater
     command: [root.cli, "atualizar"]
-    stdout: StdioCollector { onStreamFinished: root.updateMessage = text.trim().split("\n").pop() }
-    onExited: (code) => { root.updating = false; if (code !== 0 && !root.updateMessage) root.updateMessage = strings.t("update.failed") }
+    stdout: StdioCollector { onStreamFinished: { root.updateMessage = text.trim().split("\n").pop(); root.mapText = root.updateMessage } }
+    onExited: (code) => {
+      root.updating = false
+      if (code !== 0 && !root.updateMessage) root.updateMessage = strings.t("update.failed")
+      root.mapText = root.updateMessage
+    }
+  }
+  // O mesmo pedido vale no aviso do topo e no botão do rodapé.
+  function startUpdate() {
+    if (updating) return
+    updateMessage = ""
+    mapText = ""
+    updating = true
+    updater.running = true
   }
   Process {
     id: updateCheck
@@ -448,7 +460,7 @@ Panel {
                 iconText: "󰚰"
                 text: root.updating ? strings.t("update.busy") : strings.t("update.install")
                 enabled: !root.updating
-                onClicked: { root.updateMessage = ""; root.updating = true; updater.running = true }
+                onClicked: root.startUpdate()
               }
             }
           }
@@ -505,19 +517,25 @@ Panel {
             bordered: true
             onClicked: { root.busy = true; root.mapText = ""; checker.running = true }
           }
+          // Com uma versão nova encontrada, o botão passa a instalá-la.
           Button {
             iconText: "󰚰"
-            text: strings.t("action.updates")
-            tooltipText: strings.t("action.updates.tip")
-            bordered: true
-            enabled: !root.updating
-            onClicked: { root.busy = true; root.mapText = ""; manualCheck.running = true }
+            text: root.updating ? strings.t("update.busy")
+              : root.updateAvailable ? strings.t("update.installVersion").replace("%1", root.update.nova)
+              : strings.t("action.updates")
+            tooltipText: root.updateAvailable ? strings.t("update.installVersion.tip") : strings.t("action.updates.tip")
+            bordered: !root.updateAvailable
+            enabled: !root.updating && !root.busy
+            onClicked: {
+              if (root.updateAvailable) { root.startUpdate(); return }
+              root.busy = true; root.mapText = ""; manualCheck.running = true
+            }
           }
         }
         PlainLabel {
           width: parent.width
           visible: text.length > 0
-          text: root.busy ? "…" : root.mapText
+          text: root.busy ? "…" : root.updating ? strings.t("update.busy") : root.mapText
           wrapMode: Text.WordWrap
           color: Commons.Color.muted
           font.pixelSize: Style.font.caption

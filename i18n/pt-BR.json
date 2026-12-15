@@ -115,6 +115,8 @@
   "update.busy": "Atualizando…",
   "update.desc": "Você tem a versão %1. A atualização é baixada, conferida e aplicada sem reinstalar.",
   "update.install": "Atualizar",
+  "update.installVersion": "Atualizar para %1",
+  "update.installVersion.tip": "Baixa, confere e instala agora a versão nova, sem reinstalar",
   "update.failed": "A atualização falhou. Tente mais tarde.",
   "feature.files-padrao.title": "Files em todo o sistema",
   "feature.files-padrao.desc": "Pastas e \"Mostrar na pasta\" de qualquer aplicativo (Chrome, Firefox, editores) abrem no Files com todos os ajustes. Os outros gerenciadores de arquivos instalados ficam ocultos, sem serem desinstalados.",
