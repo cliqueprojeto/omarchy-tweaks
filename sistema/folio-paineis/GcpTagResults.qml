@@ -106,7 +106,7 @@ Rectangle {
                         spacing: 2
                         FolioText {
                             Layout.fillWidth: true
-                            text: GcpNomes.nome(row.modelData.path, row.modelData.name)
+                            text: GcpNomes.nome(Recursos.estado['nomes-pastas'] !== false, row.modelData.path, row.modelData.name)
                             color: theme.foreground
                             elide: Text.ElideMiddle
                         }

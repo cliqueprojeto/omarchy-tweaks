@@ -84,7 +84,7 @@ Item {
                         required property int index
                         readonly property string path: strip.pane.gcpTabs[index] || ""
                         readonly property bool current: index === strip.pane.gcpTabIndex
-                        readonly property string label: GcpNomes.nome(path, path.split("/").pop() || "/")
+                        readonly property string label: GcpNomes.nome(Recursos.estado['nomes-pastas'] !== false, path, path.split("/").pop() || "/")
                         height: tabs.height
                         width: Math.min(Math.round(210 * theme.textScale),
                                         Math.max(Math.round(110 * theme.textScale),

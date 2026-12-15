@@ -108,12 +108,44 @@
       "item": 15
     },
     {
+      "id": "acoes-submenus",
+      "secao": "explorador",
+      "icone": "󰍜",
+      "alvo": "folio",
+      "padrao": true,
+      "item": 22
+    },
+    {
       "id": "files-padrao",
       "secao": "explorador",
       "icone": "󰉋",
       "alvo": "folio",
       "padrao": true,
       "item": 18
+    },
+    {
+      "id": "barras-largas",
+      "secao": "explorador",
+      "icone": "󰡏",
+      "alvo": "folio",
+      "padrao": true,
+      "item": 19
+    },
+    {
+      "id": "nomes-pastas",
+      "secao": "explorador",
+      "icone": "󰗊",
+      "alvo": "folio",
+      "padrao": true,
+      "item": 20
+    },
+    {
+      "id": "seletor-completo",
+      "secao": "explorador",
+      "icone": "󰉖",
+      "alvo": "folio",
+      "padrao": true,
+      "item": 21
     },
     {
       "id": "foco-clique",

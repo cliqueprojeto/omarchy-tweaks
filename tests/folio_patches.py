@@ -29,10 +29,12 @@ def falhar(msg):
 g.falhar = falhar
 
 pares = {
-    "Main.qml": g.patch_main, "FolderColumns.qml": g.patch_colunas, "FolderList.qml": g.patch_lista,
-    "FolderGrid.qml": g.patch_grade, "FolderPane.qml": g.patch_pane, "Sidebar.qml": g.patch_sidebar,
+    "Main.qml": g.patch_main, "FolderColumns.qml": lambda t: g.barras(g.patch_colunas(t)),
+    "FolderList.qml": lambda t: g.barras(g.patch_lista(t)), "FolderGrid.qml": lambda t: g.barras(g.patch_grade(t)),
+    "FolderPane.qml": lambda t: g.barras(g.patch_pane(t)), "Sidebar.qml": g.patch_sidebar,
     "PathBar.qml": g.patch_pathbar, "FileRow.qml": g.patch_row, "FileTile.qml": g.patch_tile,
-    "FileMenu.qml": g.patch_file_menu, "PlaceMenu.qml": g.patch_place_menu, "ChooserBar.qml": g.patch_chooser,
+    "FileMenu.qml": lambda t: g.patch_acoes_icones(g.patch_file_menu(t)),
+    "FolioScrollBar.qml": g.patch_barra, "FileListView.qml": g.patch_lista_base, "PlaceMenu.qml": g.patch_place_menu, "ChooserBar.qml": g.patch_chooser,
     "Selecting.qml": g.patch_selecting, "Band.qml": g.patch_band, "ViewButtons.qml": g.patch_view_buttons,
 }
 qmlformat = "/usr/lib/qt6/bin/qmlformat"

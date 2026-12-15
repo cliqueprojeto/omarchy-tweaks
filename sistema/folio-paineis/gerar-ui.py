@@ -80,6 +80,7 @@ def repetir(texto, velho, novo, nome, quantidade):
 
 def localizar(texto):
     """Fora do qrc, o arquivo perde a importação implícita da sua pasta."""
+    texto = texto.replace("GcpNomes.nome(", "GcpNomes.nome(Recursos.estado['nomes-pastas'] !== false, ")
     linhas = texto.split("\n")
     ultimo = max(i for i, l in enumerate(linhas) if l.startswith("import "))
     linhas.insert(ultimo + 1, 'import "qrc:/FolioUI"')
@@ -263,6 +264,8 @@ def patch_main(t):
                 win.gcpCloseTags()
                 if (folder)
                     sidebar.go(path)
+                else if (chooser)
+                    win.activePane.paneBackend.showItem(path)
                 else
                     win.activePane.paneBackend.open(path)
             }
@@ -322,7 +325,7 @@ def patch_colunas(t):
 
 # --- Nomes em português, só na tela -------------------------------------
 
-TRADUCOES = {
+PASTAS_PADRAO = {
     "Desktop": "Área de Trabalho",
     "Documents": "Documentos",
     "Music": "Música",
@@ -372,20 +375,24 @@ def gerar_traducao(destino):
 
 def gerar_nomes(destino):
     casa = os.path.realpath(os.path.expanduser("~"))
+    casas = {casa, os.path.normpath(os.path.expanduser("~"))}
     try:
         presentes = {e.name for e in os.scandir(casa) if e.is_dir()}
     except OSError:
         presentes = set()
     minusculas = {n.casefold() for n in presentes}
     mapa = {}
-    for original, traduzido in TRADUCOES.items():
+    for original, traduzido in PASTAS_PADRAO.items():
         if original not in presentes:
             continue
         rotulo = f"{traduzido} ({original})" if traduzido.casefold() in minusculas else traduzido
-        mapa[os.path.join(casa, original)] = rotulo
+        for c in casas:
+            mapa[os.path.join(c, original)] = rotulo
     texto = (".pragma library\n// Gerado por gerar-ui.py (Omarchy Tweaks): rótulos em português, só na tela.\n"
              f"var mapa = {json.dumps(mapa, ensure_ascii=False, sort_keys=True)};\n"
-             "function nome(caminho, original) {\n"
+             "var pt = Qt.locale().name.indexOf(\"pt\") === 0;\n"
+             "function nome(ligado, caminho, original) {\n"
+             "    if (!ligado || !pt) return original;\n"
              "    var c = String(caminho || \"\");\n"
              "    while (c.length > 1 && c.charAt(c.length - 1) === \"/\") c = c.slice(0, -1);\n"
              "    var t = mapa[c];\n"
@@ -408,16 +415,16 @@ def patch_sidebar(t):
     if t.count(velho) != 2:
         falhar(f"âncora não encontrada em {n}")
     t = t.replace(velho, """                    text: GcpNomes.nome(modelData.path, modelData.name)
-                    tagColor: chooser || Recursos.estado['etiquetas'] === false ? "" : Tags.color((Tags.revision, Tags.tag(modelData.path)))
+                    tagColor: (chooser && Recursos.estado['seletor-completo'] === false) || Recursos.estado['etiquetas'] === false ? "" : Tags.color((Tags.revision, Tags.tag(modelData.path)))
                     glyph: modelData.icon""")
     t = trocar(t, "name: row.mark && row.mark.icon ? row.mark.icon : row.glyph",
-               "name: (!chooser && row.dropPath && (Recursos.iconesRev, Recursos.icone(row.dropPath))) || (row.mark && row.mark.icon ? row.mark.icon : row.glyph)", n)
+               "name: (!(chooser && Recursos.estado['seletor-completo'] === false) && row.dropPath && (Recursos.iconesRev, Recursos.icone(row.dropPath))) || (row.mark && row.mark.icon ? row.mark.icon : row.glyph)", n)
     t = trocar(t, "    function go(path) {\n", '''    readonly property var host: ApplicationWindow.window
     function go(path) {
         sidebar.host.gcpCloseTags()
 ''', n)
     t = trocar(t, "    readonly property var rows: [].concat(places.places, places.pinned, places.views, places.devices, pluginRows)",
-               '''    readonly property var tagRows: chooser || Recursos.estado['etiquetas'] === false ? [] : Tags.palette
+               '''    readonly property var tagRows: (chooser && Recursos.estado['seletor-completo'] === false) || Recursos.estado['etiquetas'] === false ? [] : Tags.palette
     readonly property var rows: [].concat(tagRows, places.places, places.pinned, places.views, places.devices, pluginRows)''', n)
     t = trocar(t, "    readonly property int pinnedAt: places.places.length", '''    readonly property int homeAt: tagRows.length
     readonly property int pinnedAt: homeAt + places.places.length''', n)
@@ -550,10 +557,10 @@ def patch_pane(t):
 def patch_row(t):
     n = "FileRow.qml"
     t = trocar(t, "readonly property string glyph: Format.itemGlyph(row)",
-               "readonly property string glyph: (row.isDir && !chooser && (Recursos.iconesRev, Recursos.icone(row.path))) || Format.itemGlyph(row)", n)
+               "readonly property string glyph: (row.isDir && !(chooser && Recursos.estado['seletor-completo'] === false) && (Recursos.iconesRev, Recursos.icone(row.path))) || Format.itemGlyph(row)", n)
     t = trocar(t, "text: row.name", "text: (Recursos.ocultarExtensoes, Recursos.semExtensao(GcpNomes.nome(row.path, row.name), row.isDir))", n)
     t = trocar(t, "    id: row\n", '''    id: row
-    readonly property string gcpColor: chooser || Recursos.estado['etiquetas'] === false ? "" : Tags.color((Tags.revision, Tags.tag(path)))
+    readonly property string gcpColor: (chooser && Recursos.estado['seletor-completo'] === false) || Recursos.estado['etiquetas'] === false ? "" : Tags.color((Tags.revision, Tags.tag(path)))
 ''', n)
     t = trocar(t, "color: row.isDir && !row.cut ? theme.accent : theme.secondaryForeground",
                "color: row.isDir && !row.cut ? (row.gcpColor || theme.accent) : theme.secondaryForeground", n)
@@ -612,7 +619,7 @@ def patch_tile(t):
     n = "FileTile.qml"
     t = trocar(t, "text: tile.name", "text: (Recursos.ocultarExtensoes, Recursos.semExtensao(GcpNomes.nome(tile.path, tile.name), tile.isDir))", n)
     t = trocar(t, "    id: tile\n", '''    id: tile
-    readonly property string gcpColor: chooser || Recursos.estado['etiquetas'] === false ? "" : Tags.color((Tags.revision, Tags.tag(path)))
+    readonly property string gcpColor: (chooser && Recursos.estado['seletor-completo'] === false) || Recursos.estado['etiquetas'] === false ? "" : Tags.color((Tags.revision, Tags.tag(path)))
 ''', n)
     t = trocar(t, "    Component {\n        id: folderArt", '''    Rectangle {
         visible: !tile.isDir && !!tile.gcpColor
@@ -630,7 +637,7 @@ def patch_tile(t):
             }
             // Omarchy Tweaks: ícone escolhido para a pasta, sobre ela.
             Glyph {
-                readonly property string gcpIcon: chooser ? "" : (Recursos.iconesRev, Recursos.icone(tile.path))
+                readonly property string gcpIcon: (chooser && Recursos.estado['seletor-completo'] === false) ? "" : (Recursos.iconesRev, Recursos.icone(tile.path))
                 visible: gcpIcon.length > 0
                 name: gcpIcon || "folder"
                 x: (128 - size) / 2
@@ -657,7 +664,7 @@ def patch_file_menu(t):
                '                            : entry.subMenu === tagMenu ? !!tagMenu.paths.length : true', n)
     t = trocar(t, '    // A folder of home', '''    GcpTagMenu {
         id: tagMenu
-        paths: !chooser && Recursos.estado['etiquetas'] !== false && fileMenu.forFiles && !fileMenu.trashView
+        paths: !(chooser && Recursos.estado['seletor-completo'] === false) && Recursos.estado['etiquetas'] !== false && fileMenu.forFiles && !fileMenu.trashView
                ? fileMenu.paths.filter(path => path.startsWith("/") && !fileOps.inTrash(path)) : []
         onFailed: backend.showMessage("Não foi possível gravar a cor.")
         onCreateRequested: fileMenu.gcpColorRequested(paths)
@@ -683,12 +690,12 @@ def patch_file_menu(t):
         }).join("\\n"))
     }
     FolioMenuItem {
-        shown: !chooser && Recursos.estado['permissoes'] !== false && fileMenu.forItem && fileMenu.forFiles && !fileMenu.trashView
+        shown: !(chooser && Recursos.estado['seletor-completo'] === false) && Recursos.estado['permissoes'] !== false && fileMenu.forItem && fileMenu.forFiles && !fileMenu.trashView
         text: "Permissões…"
         onTriggered: fileMenu.gcpPermissionsRequested(fileMenu.paths)
     }
     FolioMenuItem {
-        shown: !chooser && Recursos.estado['icones-pastas'] !== false && fileMenu.forItem && fileMenu.forFiles && !fileMenu.trashView
+        shown: !(chooser && Recursos.estado['seletor-completo'] === false) && Recursos.estado['icones-pastas'] !== false && fileMenu.forItem && fileMenu.forFiles && !fileMenu.trashView
                && fileMenu.paths.every(path => path.startsWith("/") && FilesLocal.isDir(path))
         text: fileMenu.paths.length > 1 ? "Ícone das pastas…" : "Ícone da pasta…"
         onTriggered: fileMenu.gcpIconRequested(fileMenu.paths)
@@ -760,9 +767,10 @@ def patch_acoes_icones(t):
     }
     delegate: GcpItem { }
     // As ações rápidas que aplicam, juntas por aplicativo, na ordem em que vêm.
+    readonly property bool gcpAgrupar: Recursos.estado['acoes-submenus'] !== false
     function gcpGrupos(lista) {
         const grupos = [], porNome = {}
-        if (Recursos.iconesRev < 0)
+        if (Recursos.iconesRev < 0 || !gcpAgrupar)
             return grupos
         for (const a of lista) {
             if (a.menu !== "main" || a.targets)
@@ -779,11 +787,12 @@ def patch_acoes_icones(t):
         return grupos
     }
 """)
-    t = t.replace(ACAO_MODELO, 'model: fileMenu.actions.filter(action => action.menu === "main" && !action.targets && !Recursos.grupoAcao(action.plugin, action.id))')
+    t = t.replace(ACAO_MODELO, 'model: fileMenu.actions.filter(action => action.menu === "main" && !action.targets && !(fileMenu.gcpAgrupar && Recursos.grupoAcao(action.plugin, action.id)))')
     t = t.replace(ACAO_MENU, """        delegate: GcpItem {
             required property var modelData
             gcpIcone: Recursos.iconesRev >= 0 ? Recursos.iconeAcao(modelData.plugin, modelData.id) : ""
-            text: modelData.label
+            readonly property string gcpGrupo: fileMenu.gcpAgrupar ? "" : Recursos.grupoAcao(modelData.plugin, modelData.id)
+            text: gcpGrupo ? gcpGrupo + " — " + modelData.label : modelData.label
             onTriggered: backend.perform(modelData.plugin, modelData.id, fileMenu.paths)
         }
         onObjectAdded: (index, object) => fileMenu.insertItem(fileMenu.afterBurn() + index, object)""")
@@ -835,7 +844,7 @@ def patch_place_menu(t):
 ''', n)
     t = trocar(t, '    MenuLine { }', '''    GcpTagMenu {
         id: tagMenu
-        paths: !chooser && Recursos.estado['etiquetas'] !== false && menu.place.path && menu.place.path.startsWith("/")
+        paths: !(chooser && Recursos.estado['seletor-completo'] === false) && Recursos.estado['etiquetas'] !== false && menu.place.path && menu.place.path.startsWith("/")
                && !fileOps.inTrash(menu.place.path) ? [menu.place.path] : []
         onFailed: sidebar.target.showMessage("Não foi possível gravar a cor.")
         onCreateRequested: if (sidebar.pane) sidebar.pane.gcpAskColor(paths)
@@ -847,7 +856,7 @@ def patch_place_menu(t):
         onTriggered: if (sidebar.pane) sidebar.pane.gcpOpenTab(menu.place.path)
     }
     FolioMenuItem {
-        shown: !chooser && Recursos.estado['icones-pastas'] !== false && !!menu.place.path && menu.place.path.startsWith("/")
+        shown: !(chooser && Recursos.estado['seletor-completo'] === false) && Recursos.estado['icones-pastas'] !== false && !!menu.place.path && menu.place.path.startsWith("/")
         text: "Ícone da pasta…"
         onTriggered: if (sidebar.pane) sidebar.pane.gcpAskIcon([menu.place.path])
     }
@@ -1251,6 +1260,47 @@ def patch_band(t):
                   "readonly property bool ownsSelection: true", "Band.qml")
 
 
+def patch_barra(t):
+    """A barra de rolagem fina do Folio (4 px) engrossa para 10 px com o mouse
+    em cima ou arrastando, numa faixa de 14 px fácil de acertar."""
+    n = "FolioScrollBar.qml"
+    t = trocar(t, "ScrollBar {\n    id: bar\n    padding: 2\n", "ScrollBar {\n    id: bar\n    padding: 2\n" + BARRA_PROPS, n)
+    t = trocar(t, "    contentItem: Rectangle {\n        implicitWidth: 4\n        implicitHeight: 4\n"
+                  "        radius: Math.min(2, theme.radius)\n"
+                  "        color: Qt.alpha(theme.foreground, bar.pressed ? 0.5 : 0.28)\n",
+               "    contentItem: Item {\n        implicitWidth: 4\n        implicitHeight: 4\n" + BARRA_TRACO, n)
+    return t
+
+
+BARRA_PROPS = """    // Omarchy Tweaks: mais larga com o mouse em cima, para clicar e arrastar.
+    readonly property bool gcpLigada: Recursos.estado['barras-largas'] !== false
+    readonly property bool gcpLarga: gcpLigada && (bar.hovered || bar.pressed)
+    implicitWidth: orientation === Qt.Vertical ? (gcpLigada ? 14 : 8) : implicitContentWidth + leftPadding + rightPadding
+    implicitHeight: orientation === Qt.Horizontal ? (gcpLigada ? 14 : 8) : implicitContentHeight + topPadding + bottomPadding
+"""
+
+BARRA_TRACO = """        Rectangle {
+            anchors.right: bar.orientation === Qt.Vertical ? parent.right : undefined
+            anchors.bottom: bar.orientation === Qt.Horizontal ? parent.bottom : undefined
+            width: bar.orientation === Qt.Vertical ? (bar.gcpLarga ? 10 : 4) : parent.width
+            height: bar.orientation === Qt.Horizontal ? (bar.gcpLarga ? 10 : 4) : parent.height
+            radius: bar.gcpLarga ? Math.min(5, Math.max(2, theme.radius)) : Math.min(2, theme.radius)
+            color: Qt.alpha(theme.foreground, bar.pressed ? 0.5 : bar.gcpLarga ? 0.4 : 0.28)
+            Behavior on width { NumberAnimation { duration: 90 } }
+            Behavior on height { NumberAnimation { duration: 90 } }
+        }
+"""
+
+
+def patch_lista_base(t):
+    return trocar(t, "ScrollBar.vertical: FolioScrollBar { }", "ScrollBar.vertical: GcpScrollBar { }", "FileListView.qml")
+
+
+def barras(t):
+    """Nos arquivos gerados, a barra larga no lugar da do Folio."""
+    return t.replace("FolioScrollBar {", "GcpScrollBar {").replace("FileListView {", "GcpFileListView {")
+
+
 def patch_grade(t):
     n = "FolderGrid.qml"
     t = trocar(t, "delegate: FileTile {", "delegate: GcpFileTile {", n)
@@ -1319,20 +1369,22 @@ def gerar():
         "Band": achar(textos, "// Rubber-band selection"),
         "PlaceMenu": achar(textos, "// The menu of a folder in the sidebar's Home or Pinned section"),
         "ViewButtons": achar(textos, "// The buttons for how a folder is shown, and the ? for the shortcuts"),
+        "ScrollBar": achar(textos, "// A thin scroll bar that shows while scrolling"),
+        "FileListView": achar(textos, "// A folder's items one per row"),
     }
     faltando = [k for k, v in fontes.items() if not v]
     if faltando:
         falhar("não encontrados no binário: " + ", ".join(faltando))
 
-    painel = localizar(patch_pane(fontes["FolderPane"]))
+    painel = localizar(barras(patch_pane(fontes["FolderPane"])))
     # Main, FolderColumns, FolderList, FolderGrid e FolderPane são carregados
     # pelo nome original (a biblioteca troca a URL). Os demais ganham nome
     # próprio (Gcp*) para não disputar com os do qrc.
     arquivos = {
         "Main.qml": localizar(patch_main(fontes["Main"])),
-        "FolderColumns.qml": localizar(patch_colunas(fontes["FolderColumns"])),
-        "FolderList.qml": localizar(patch_lista(fontes["FolderList"])),
-        "FolderGrid.qml": localizar(patch_grade(fontes["FolderGrid"])),
+        "FolderColumns.qml": localizar(barras(patch_colunas(fontes["FolderColumns"]))),
+        "FolderList.qml": localizar(barras(patch_lista(fontes["FolderList"]))),
+        "FolderGrid.qml": localizar(barras(patch_grade(fontes["FolderGrid"]))),
         "FolderPane.qml": painel,
         "GcpFolderPane.qml": painel,
         "GcpSidebar.qml": localizar(patch_sidebar(fontes["Sidebar"])),
@@ -1345,6 +1397,8 @@ def gerar():
         "GcpSelecting.qml": localizar(patch_selecting(fontes["Selecting"])),
         "GcpBand.qml": localizar(patch_band(fontes["Band"])),
         "GcpViewButtons.qml": localizar(patch_view_buttons(fontes["ViewButtons"])),
+        "GcpScrollBar.qml": localizar(patch_barra(fontes["ScrollBar"])),
+        "GcpFileListView.qml": localizar(patch_lista_base(fontes["FileListView"])),
         **complementos,
     }
     tmp = destino + ".tmp"
