@@ -2,7 +2,7 @@
 
 <p align="center"><img src="preview.png" alt="Omarchy Tweaks" width="100%"></p>
 
-*Desenvolvido por [Bruno Albertini](https://github.com/cliqueprojeto/) · [Read in English](README.md)*
+*Desenvolvido por [Bruno Albertini | Gestão Cultural Pro](https://github.com/cliqueprojeto/) · [Read in English](README.md)*
 
 Plugin do Omarchy, de **Bruno Albertini**, que reúne num só painel os ajustes
 do Files (Folio), das janelas e das cores. Cada recurso tem ícone, descrição curta e uma chave
@@ -36,7 +36,7 @@ para ligar ou desligar, com as cores do tema aplicado.
 | Nome do arquivo com um clique | Ao salvar, um clique num arquivo copia o nome para o campo. |
 | Botão de ocultar extensões | O botão **.ext** esconde as extensões dos nomes e guarda a escolha. |
 | Permissões rápidas | Ler, Escrever e Executar por Dono, Grupo e Outros, mais as colunas Permissões e Dono. |
-| Colunas e ordenação | Inclua, remova, reordene e ordene colunas. O arranjo vale para todas as janelas. |
+| Colunas e ordenação | Inclua, remova, reordene e ordene colunas. A ordem se atualiza sozinha quando arquivos são salvos ou baixados. O arranjo vale para todas as janelas. |
 | Ações rápidas no Files | Clique direito em arquivos mostra as ações rápidas dos aplicativos instalados, cada aplicativo num submenu com o ícone dele (quem tem uma ação só fica direto no menu) e sem repetições (menus de serviço do KDE/Dolphin, ações do Nemo e do file-manager-actions, ações do Thunar, scripts do Nautilus/Nemo/Caja), só as que servem para os tipos selecionados. |
 | Ações rápidas por aplicativo | Junta as ações rápidas de cada aplicativo num submenu próprio, com o ícone pequeno dele, para o menu não ficar enorme. Desligado: todas as ações vão direto no menu, como “Aplicativo — Ação”. |
 | Files em todo o sistema | Pastas e *Mostrar na pasta* de qualquer aplicativo (Chrome, Firefox, editores, portais) abrem no Files, com todos os ajustes. Os outros gerenciadores de arquivos instalados ficam ocultos no lançador e em *Abrir com*, sem serem desinstalados; desligado, eles voltam com o padrão anterior. |
@@ -45,9 +45,9 @@ para ligar ou desligar, com as cores do tema aplicado.
 | Files completo ao salvar e abrir | As janelas de salvar e abrir de todos os aplicativos mostram o Files como ele é: etiquetas de cor, filtros por cor na barra lateral, ícones das pastas e os menus de cor, ícone e permissões. Desligado, o seletor fica simples. |
 | GCP-Drive no Files | Nas pastas do GCP-Drive, cada arquivo e pasta mostra o estado de sincronização com os ícones do próprio aplicativo: só na nuvem, neste computador, mantido off-line ou sincronizando. Excluir ali funciona e manda os itens para a lixeira do Google Drive, onde podem ser restaurados por 30 dias. |
 | Clique traz a janela para a frente | Um clique em qualquer parte da janela, em qualquer monitor, dá o foco e traz para a frente. O mouse continua chegando às janelas de trás (rolagem, destaque), então nenhuma janela fica travada. |
-| Alt+Tab pela ordem de uso | Segure Alt e aperte Tab para percorrer as janelas do monitor onde está o mouse, pela ordem de uso; solte Alt para escolher. Uma janela maximizada passa à frente das flutuantes. Um clique reinicia a sequência. Sem outra janela nesse monitor (o mouse parado numa tela vazia), alterna no monitor da janela ativa. **Super+Tab** faz o mesmo, como o ⌘+Tab do Mac. |
+| Alt+Tab pela ordem de uso | Segure Alt e aperte Tab para percorrer as janelas de todos os monitores (tela estendida), pela ordem de uso, inclusive as que estão atrás de uma maximizada; solte Alt para escolher. Uma janela maximizada passa à frente das flutuantes. Um clique reinicia a sequência. **Super+Tab** faz o mesmo, como o ⌘+Tab do Mac. |
 | Janelas flutuantes livres | Numa área de trabalho no modo flutuante, as janelas nunca viram rolagem ou mosaico. Arraste até a borda esquerda ou direita para ocupar metade da tela, até um canto para um quarto, ou até o topo para maximizar; ao arrastar de volta, ela recupera o tamanho. O botão de mosaico da barra de título (e **Super+T**) abre os **layouts de encaixe** como no Windows 11, com animação, e a janela continua flutuante. |
-| Janelas reabrem como você deixou | Como no Windows: feche uma janela flutuante e, na próxima vez que o app abrir, ela volta com o mesmo tamanho e no mesmo lugar (maximizada, se fechou maximizada). O lugar só volta quando cabe no monitor onde a janela abre; senão, ela abre centralizada nele. Avisos, seletores de arquivo e janelas extras de um app já aberto abrem como sempre. Os tamanhos ficam em `~/.local/state/omarchy-tweaks/janelas.tsv`. |
+| Janelas reabrem como você deixou | Como no Windows: feche uma janela flutuante e, na próxima vez que o app abrir, ela volta com o mesmo tamanho e no mesmo lugar (maximizada, se fechou maximizada). Com vários monitores, ela abre no monitor onde foi fechada, mesmo com o foco em outro; se esse monitor não estiver ligado, abre no atual, ajustada à tela. Avisos, seletores de arquivo e janelas extras de um app já aberto abrem como sempre. Os tamanhos ficam em `~/.local/state/omarchy-tweaks/janelas.tsv`. |
 | Wall de janelas | Mostra as janelas abertas na aba *Janelas abertas*. |
 | Avisos no tamanho certo | Avisos como *Salvar alterações?* mantêm o próprio tamanho, em vez de abrir do tamanho de um seletor de arquivos. |
 | Diálogos no tema do sistema | As janelas GTK seguem a paleta do tema. *Mapear diálogos* aponta os que estão fora do padrão. |

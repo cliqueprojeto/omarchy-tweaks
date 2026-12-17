@@ -1235,7 +1235,12 @@ def patch_lista(t):
         function onSortModeChanged() { list.gcpKey = "" }
     }
 
-    FolderOrder { id: order; sourceModel: backend.folder }
+    FolderOrder {
+        id: order
+        sourceModel: backend.folder
+        // Arquivos salvos ou baixados entram na ordem escolhida sem outro clique.
+        onStale: if (list.gcpKey !== "") Qt.callLater(list.gcpApplyOrder)
+    }
     QtObject {
         id: selectionAdapter
         readonly property string path: backend.folder.path

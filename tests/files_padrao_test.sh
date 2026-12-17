@@ -11,6 +11,23 @@ export XDG_DATA_DIRS="$T/usr/share"
 mkdir -p "$T/usr/share/applications" "$T/usr/share/dbus-1/services" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME/applications" "$T/stub"
 export PATH="$T/stub:$PATH"
 
+# systemctl e busctl simulados: nada toca a sessão real. O "dono" do serviço
+# FileManager1 vem de $T/dono (vazio = ninguém).
+: >"$T/dono"
+cat >"$T/stub/systemctl" <<EOF
+#!/bin/sh
+echo "\$*" >>"$T/systemctl.log"
+case "\$*" in *is-enabled*) tail -n 50 "$T/systemctl.log" | grep -E -- '^--user (enable|disable) ' | tail -1 | grep -q enable && echo enabled ;; esac
+exit 0
+EOF
+cat >"$T/stub/busctl" <<EOF
+#!/bin/sh
+case "\$*" in *status*) [ -s "$T/dono" ] && cat "$T/dono" ;; esac
+exit 0
+EOF
+chmod +x "$T/stub/systemctl" "$T/stub/busctl"
+UNI="$XDG_CONFIG_HOME/systemd/user/omarchy-tweaks-files.service"
+
 FP="$RAIZ/bin/files-padrao"
 A="$XDG_DATA_HOME/applications"
 SVC="$XDG_DATA_HOME/dbus-1/services/org.freedesktop.FileManager1.service"
@@ -59,8 +76,14 @@ ok "ocultar: atalho próprio do usuário preservado" "grep -q 'Meu Nautilus' '$A
 ok "ocultar: editor que abre pastas não é tocado" "[[ ! -e '$A/code.desktop' ]]"
 ok "ocultar: Folio não é tocado" "[[ ! -e '$A/folio.desktop' ]]"
 ok "ocultar: outros apps não são tocados" "[[ ! -e '$A/org.kde.ark.desktop' ]]"
-saida=$("$FP" ligar)
+ok "unidade: inicia o Folio na sessão" "grep -qx 'ExecStart=$LANC --file-manager-service' '$UNI' && grep -qx 'WantedBy=graphical-session.target' '$UNI'"
+ok "unidade: habilitada e iniciada (ninguém atendia)" "grep -q 'enable omarchy-tweaks-files.service' '$T/systemctl.log' && grep -q 'start omarchy-tweaks-files.service' '$T/systemctl.log'"
+: >"$T/systemctl.log"; echo "--user enable omarchy-tweaks-files.service" >"$T/systemctl.log"
+printf 'PID=42\nCommandLine=/usr/bin/pcmanfm-qt --desktop\n' >"$T/dono"
+saida=$("$FP" ligar 2>"$T/aviso")
 ok "ligar de novo: nada muda" "[[ -z '$saida' ]]"
+ok "outro programa com o nome: avisa e não inicia" "grep -q 'próximo login' '$T/aviso' && ! grep -q 'start' '$T/systemctl.log'"
+: >"$T/dono"
 "$FP" diagnostico >"$T/diag"
 ok "diagnóstico: mostra o padrão e o serviço" "grep -q 'Pastas abrem com' '$T/diag' && grep -q 'file-manager-service' '$T/diag'"
 
@@ -69,6 +92,7 @@ ok "desligar: padrão anterior de pastas volta" "cmp -s '$T/mime.antes' '$XDG_CO
 ok "desligar: lista do Hyprland volta como estava" "cmp -s '$T/hypr.antes' '$XDG_CONFIG_HOME/hyprland-mimeapps.list'"
 ok "desligar: PCManFM volta a aparecer" "[[ ! -e '$A/pcmanfm.desktop' ]]"
 ok "desligar: atalho do usuário continua" "grep -q 'Meu Nautilus' '$A/org.gnome.Nautilus.desktop'"
+ok "desligar: unidade removida e desabilitada" "[[ ! -e '$UNI' ]] && grep -q 'disable omarchy-tweaks-files.service' '$T/systemctl.log'"
 ok "desligar: Mostrar na pasta continua no Folio das integrações" "grep -qx 'Exec=$LANC --file-manager-service' '$SVC' && ! grep -q 'files-padrao' '$SVC'"
 
 # Sem mimeapps.list nem integrações: cria a seção e, ao desligar, retira a linha.

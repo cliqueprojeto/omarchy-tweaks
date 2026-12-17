@@ -12,8 +12,8 @@ local function new_world(flags, opts)
   opts = opts or {}
   local W = { dispatched = {}, binds = {}, events = {}, timers = {}, config = {}, keys = {}, cursor = { x = 0, y = 0 } }
   local monitors = {
-    { id = 0, x = 0, y = 0, width = 1920, height = 1080, scale = 1, transform = 0, reserved = { top = 30, left = 0, right = 0, bottom = 0 } },
-    { id = 1, x = 1920, y = 0, width = 2560, height = 1440, scale = 1, transform = 0, reserved = { top = 30, left = 0, right = 0, bottom = 0 } },
+    { id = 0, name = "DP-1", x = 0, y = 0, width = 1920, height = 1080, scale = 1, transform = 0, reserved = { top = 30, left = 0, right = 0, bottom = 0 } },
+    { id = 1, name = "HDMI-A-1", x = 1920, y = 0, width = 2560, height = 1440, scale = 1, transform = 0, reserved = { top = 30, left = 0, right = 0, bottom = 0 } },
   }
   local workspaces = {
     { id = 1, addressable_name = "1", special = false, monitor = monitors[1] },
@@ -90,7 +90,14 @@ local function new_world(flags, opts)
     end
     if d.name == "window.float" then local w = find(d.args.window); if w then w.floating = d.args.action ~= "off" end end
     if d.name == "window.resize" then local w = find(d.args.window); if w then w.size = { x = d.args.x, y = d.args.y } end end
-    if d.name == "window.move" then local w = find(d.args.window); if w then w.at = { x = d.args.x, y = d.args.y } end end
+    if d.name == "window.move" then
+      local w = find(d.args.window)
+      if w and d.args.workspace then
+        for _, ws in ipairs(workspaces) do
+          if tostring(ws.addressable_name) == tostring(d.args.workspace) then w.workspace, w.monitor = ws, ws.monitor end
+        end
+      elseif w then w.at = { x = d.args.x, y = d.args.y } end
+    end
     if d.name == "window.fullscreen" then local w = find(d.args.window); if w then w.fullscreen = d.args.mode == "maximized" and 1 or 2 end end
   end
   function hl.config(t) for k, v in pairs(t) do W.config[k] = v end end
@@ -111,7 +118,8 @@ local function new_world(flags, opts)
   function hl.get_monitor_at_cursor() return hl.get_monitor_at(W.cursor) end
   function hl.get_workspace_windows(sel)
     local out = {}
-    for _, w in ipairs(W.windows) do if tostring(w.workspace.addressable_name) == tostring(sel) then out[#out + 1] = w end end
+    -- Como no Hyprland: na ordem de empilhamento (a de cima por último).
+    for _, w in ipairs(W.stack) do if tostring(w.workspace.addressable_name) == tostring(sel) then out[#out + 1] = w end end
     return out
   end
   function hl.get_config(k) if k == "general.gaps_out" then return { top = 10, left = 10, right = 10, bottom = 10 } end end
@@ -234,8 +242,8 @@ do
   check("keyboard focus raises", W.count("window.alter_zorder") >= 1)
 end
 
--- 5) Alt+Tab: só as janelas do monitor onde está o mouse, pela ordem de uso;
--- com Alt seguro, percorre; ao soltar, volta à anterior.
+-- 5) Alt+Tab, como no Windows com tela estendida: as janelas de todos os
+-- monitores, pela ordem de uso; com Alt seguro, percorre; ao soltar, volta.
 do
   local W = new_world({ ["alt-tab"] = true, ["foco-clique"] = true })
   local a = W.add("a", 1, { 0, 40 }, { 400, 300 })
@@ -243,29 +251,34 @@ do
   local d = W.add("d", 1, { 900, 40 }, { 400, 300 })
   local c = W.add("c", 1, { 500, 40 }, { 400, 300 })
   W.set_active(a); W.set_active(d); W.set_active(b); W.set_active(c) -- recente: c, b, d, a
-  W.cursor = { x = 700, y = 500 } -- mouse no monitor 1
+  W.cursor = { x = 700, y = 500 }
   W.keys.Alt_L = true
   W.o.rebinds["ALT + TAB"]()
-  check("first Alt+Tab goes to previous window on the pointer's monitor", W.active == d, W.active and W.active.address)
+  check("first Alt+Tab goes to the previous window, even on the other monitor", W.active == b, W.active and W.active.address)
   W.run_timers(200) -- Alt ainda seguro: a sequência continua
-  W.cursor = { x = 2500, y = 500 } -- o mouse sair do monitor não muda a sequência
   W.o.rebinds["ALT + TAB"]()
-  check("second Tab while holding Alt goes further back, same monitor", W.active == a, W.active and W.active.address)
+  check("second Tab while holding Alt goes further back", W.active == d, W.active and W.active.address)
   W.keys.Alt_L = false
   W.run_timers(200)
-  W.cursor = { x = 700, y = 500 }
   W.keys.Alt_L = true
   W.o.rebinds["ALT + TAB"]()
-  check("after releasing Alt, Alt+Tab returns to the last window", W.active == d, W.active and W.active.address)
+  check("after releasing Alt, Alt+Tab returns to the last window", W.active == b, W.active and W.active.address)
   W.keys.Alt_L = false
   W.run_timers(200)
-  W.cursor = { x = 2500, y = 500 } -- mouse no monitor 2, janela ativa no 1
-  W.o.rebinds["ALT + TAB"]()
-  check("Alt+Tab with the mouse on another monitor goes to that monitor's window", W.active == b, W.active and W.active.address)
-  W.run_timers(200)
-  W.cursor = { x = 700, y = 500 }
   W.o.rebinds["ALT + SHIFT + TAB"]()
   check("Alt+Shift+Tab goes the other way", W.active ~= nil)
+end
+
+-- 5a) Janelas atrás de uma maximizada (accepts_input = false) entram no
+-- Alt+Tab e vêm para a frente.
+do
+  local W = new_world({ ["alt-tab"] = true, ["foco-clique"] = true })
+  local back = W.add("back", 1, { 100, 100 }, { 600, 400 }, { accepts_input = false })
+  local max = W.add("max", 1, { 0, 30 }, { 1920, 1050 }, { fullscreen = 1 })
+  W.set_active(back); W.set_active(max)
+  W.o.rebinds["ALT + TAB"]()
+  check("window behind a maximized one is reachable", W.active == back, W.active and W.active.address)
+  check("and comes to the front", W.stack[#W.stack] == back, W.stack[#W.stack].address)
 end
 
 -- 5b) Alt+Tab ignora janelas minimizadas/ocultas e de áreas não visíveis.
@@ -458,21 +471,38 @@ do
   check("floating windows went below it", W.stack[#W.stack] == chrome, W.stack[#W.stack].address)
 end
 
--- 5d) Mouse parado num monitor sem outra janela: alterna no monitor da ativa.
+-- 5d) Clique em outro monitor sem o foco entregue: vai para a janela de
+-- cima da pilha sob o ponteiro, não para a usada por último.
 do
-  local W = new_world({ ["alt-tab"] = true })
-  local a = W.add("a", 1, { 0, 40 }, { 400, 300 })
-  local b = W.add("b", 1, { 500, 40 }, { 400, 300 })
-  W.set_active(a); W.set_active(b)
-  W.cursor = { x = 2500, y = 500 } -- monitor 2, vazio
-  W.o.rebinds["ALT + TAB"]()
-  check("empty pointer monitor: switches on the active window's monitor", W.active == a, W.active and W.active.address)
-  local c = W.add("c", 2, { 2000, 40 }, { 400, 300 })
-  W.set_active(c)
-  W.run_timers(2000)
-  W.cursor = { x = 2500, y = 500 } -- só a própria ativa neste monitor
-  W.o.rebinds["ALT + TAB"]()
-  check("nothing else on either monitor's list: uses every monitor", W.active ~= c, W.active and W.active.address)
+  local W = new_world({ ["foco-clique"] = true })
+  local front = W.add("front", 2, { 2000, 100 }, { 800, 600 })
+  local behind = W.add("behind", 2, { 2000, 100 }, { 1000, 700 })
+  local here = W.add("here", 1, { 100, 100 }, { 400, 300 })
+  W.set_active(front); W.set_active(behind); W.set_active(here) -- behind usada mais recentemente
+  W.stack = { behind, front, here } -- mas front desenhada por cima dela
+  W.press(2300, 300)
+  W.run_timers(1)
+  check("cross-monitor click picks the topmost window", W.active == front, W.active and W.active.address)
+end
+
+-- 5f) "Salvar como" do navegador (seletor do portal, outro processo): sobe
+-- junto com o navegador, mesmo maximizado, e não com outra janela.
+do
+  local function emit(W, ev, ...) for _, fn in ipairs(W.events[ev] or {}) do fn(...) end end
+  local W = new_world({ ["foco-clique"] = true, ["alt-tab"] = true })
+  local browser = W.add("browser", 1, { 0, 30 }, { 1920, 1050 })
+  local other = W.add("other", 1, { 200, 200 }, { 600, 400 })
+  W.set_active(other); W.set_active(browser)
+  local chooser = W.add("chooser", 1, { 400, 200 }, { 900, 600 }, { class = "folio-chooser", tags = { "gcp-dialog" } })
+  emit(W, "window.open", chooser); W.set_active(chooser)
+  W.set_active(other)
+  W.set_active(browser)
+  check("browser click keeps its Save dialog on top", W.stack[#W.stack] == chooser, W.stack[#W.stack].address)
+  W.set_active(other)
+  check("another app comes over the dialog", W.stack[#W.stack] == other, W.stack[#W.stack].address)
+  browser.fullscreen = 1
+  W.set_active(browser)
+  check("maximized browser keeps its dialog above", W.stack[#W.stack] == chooser and W.count("window.alter_zorder", function(a) return a.window == chooser and a.mode == "bottom" end) == 0)
 end
 
 -- 5e) Falha inesperada: o atalho cai no Alt+Tab do Omarchy e fica registrado.
@@ -496,7 +526,7 @@ do
   W.release(500, 500); W.run_timers(1)
   emit(W, "window.close", a); a.mapped = false
   local log = io.open(W.state_dir .. "/omarchy-tweaks/janelas.tsv"):read("a")
-  check("size is saved on close", log:find("editor\t120\t90\t1000\t700\t0", 1, true) ~= nil, log)
+  check("size is saved on close, with its monitor", log:find("editor\tDP-1\t120\t90\t1000\t700\t0", 1, true) ~= nil, log)
 
   local b = W.add("b", 1, { 460, 240 }, { 800, 500 }, { class = "editor" })
   W.dispatched = {}
@@ -534,6 +564,29 @@ do
   emit(W3, "window.open", g)
   check("saved place on another monitor: fits and centers on this one",
     g.size.x == 1920 and g.at.x == 0 and g.at.y >= 30, g.size.x .. "@" .. g.at.x .. "," .. g.at.y)
+
+  -- Fechada no outro monitor (tela estendida): reabre nele, mesmo com o
+  -- foco neste, no mesmo lugar relativo.
+  local W5 = new_world({ ["lembrar-tamanho"] = true })
+  local h = W5.add("h", 2, { 2000, 40 }, { 640, 480 }, { class = "mail" })
+  emit(W5, "window.open", h); W5.set_active(h)
+  h.at, h.size = { x = 2300, y = 200 }, { x = 900, y = 600 }
+  emit(W5, "window.close", h); h.mapped = false
+  local i = W5.add("i", 1, { 600, 300 }, { 640, 480 }, { class = "mail" })
+  emit(W5, "window.open", i)
+  check("reopens on the monitor where it was closed", i.monitor == W5.monitors[2], tostring(i.monitor and i.monitor.id))
+  check("same place on that monitor", i.at.x == 2300 and i.at.y == 200 and i.size.x == 900, i.at.x .. "," .. i.at.y)
+  W5.run_timers(300)
+  check("checks after opening keep it there", i.at.x == 2300 and i.at.y == 200, i.at.x .. "," .. i.at.y)
+
+  -- Arquivo antigo (coordenadas absolutas): convertido para monitor + relativo.
+  local dir6 = os.tmpname(); os.remove(dir6); os.execute("mkdir -p " .. dir6 .. "/omarchy-tweaks")
+  local old = io.open(dir6 .. "/omarchy-tweaks/janelas.tsv", "w"); old:write("notes\t2100\t300\t700\t500\t0\n"); old:close()
+  local W6 = new_world({ ["lembrar-tamanho"] = true }, { state_dir = dir6 })
+  local j = W6.add("j", 1, { 0, 40 }, { 640, 480 }, { class = "notes" })
+  emit(W6, "window.open", j)
+  check("old store format: reopens on its monitor", j.monitor == W6.monitors[2] and j.at.x == 2100 and j.at.y == 300,
+    tostring(j.monitor and j.monitor.id) .. "@" .. j.at.x .. "," .. j.at.y)
 
   local W4 = new_world({})
   check("feature off: no window.open handler", W4.events["window.open"] == nil)

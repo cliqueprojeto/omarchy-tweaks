@@ -18,7 +18,7 @@ file manager, window focus, dialogs and a color studio. **Every feature has an i
 description and its own on/off switch**, drawn in your current Omarchy theme. Turning the plugin off
 in *Setup › Plugins* turns everything off, and removing it puts your system back the way it was.
 
-Developed by **[Bruno Albertini](https://github.com/cliqueprojeto/)**.
+Developed by **[Bruno Albertini | Gestão Cultural Pro](https://github.com/cliqueprojeto/)**.
 
 *Leia em português: [README.pt-BR.md](README.pt-BR.md)*
 
@@ -48,8 +48,8 @@ Developed by **[Bruno Albertini](https://github.com/cliqueprojeto/)**.
 - **Windows that behave:**
   - a click anywhere on a window, on any monitor, focuses it and brings it to the front;
   - focus stays where you click; focus-follows-mouse is optional;
-  - Alt+Tab and Super+Tab switch by recent use between the windows of the monitor under the mouse;
-  - each app's floating window reopens with the size and place it had when you closed it;
+  - Alt+Tab and Super+Tab switch by recent use between the windows of every monitor, including those behind a maximized window;
+  - each app's floating window reopens on the monitor where you closed it, with the same size and place;
   - floating workspaces work like other desktops: windows never turn into tiles, edge dragging snaps them to a half, a quarter or full screen, and snap layouts like on Windows 11 keep them floating.
 - **Updates inside the app:** a notification when a new version is out, and one click in the panel to update, without reinstalling.
 - **Dock:** window counters on each icon, and live previews when you rest the mouse on it.
@@ -96,7 +96,7 @@ click opens *Open windows*. Every row below is a switch in the **Features** tab.
 | <img src="assets/readme/ic-nome-por-clique.png" width="30" alt=""> | **File name in one click** | When saving, clicking an existing file copies its name into the field, ready to edit or replace. |
 | <img src="assets/readme/ic-ocultar-extensoes.png" width="30" alt=""> | **Hide extensions button** | A `.ext` button hides extensions from names, including in the *Save* field. The extension is added back when you save, so the file keeps its type. |
 | <img src="assets/readme/ic-permissoes.png" width="30" alt=""> | **Quick permissions** | Right-click › *Permissions…*: Owner, Group and Others with Read/Write/Execute, quick presets, and **Remove**. Adds Permissions and Owner columns to the list view. |
-| <img src="assets/readme/ic-colunas.png" width="30" alt=""> | **Columns and sorting** | In list view, add, remove, reorder and sort columns (Type, Created, Modified…). The layout applies to every window. |
+| <img src="assets/readme/ic-colunas.png" width="30" alt=""> | **Columns and sorting** | In list view, add, remove, reorder and sort columns (Type, Created, Modified…). The order updates by itself when files are saved or downloaded. The layout applies to every window. |
 | <img src="assets/readme/ic-acoes-rapidas.png" width="30" alt=""> | **Quick actions in Files** | Right-click files to see the quick actions your installed apps provide, each app in its own submenu with the app's small icon (an app with a single action keeps it straight in the menu). The same action registered for several file managers shows once. It reads KDE/Dolphin service menus, Nemo actions, file-manager actions, Thunar custom actions and Nautilus/Nemo/Caja scripts, and only shows actions that fit the selected file types. |
 | <img src="assets/readme/ic-acoes-rapidas.png" width="30" alt=""> | **Quick actions by app** | Groups the quick actions of each app in its own submenu, with the app's small icon, so the menu stays short. Off: every action goes straight in the menu, as “App — Action”. |
 | <img src="assets/readme/ic-files-padrao.png" width="30" alt=""> | **Files everywhere** | Folders and *Show in folder* from any app (Chrome, Firefox, code editors, portals) open in Files, with all the tweaks. Other file managers you have installed are hidden from the launcher and from *Open with*, without uninstalling them; switch it off and they come back, with your previous default. |
@@ -112,10 +112,10 @@ click opens *Open windows*. Every row below is a switch in the **Features** tab.
 |:-:|---|---|
 | <img src="assets/readme/ic-foco-clique.png" width="30" alt=""> | **Click brings window to front** | Click anywhere on a window, on any monitor, and it takes focus and comes to the front at once, keeping its size and state. The mouse still reaches windows behind (scrolling, hover), so no window ever looks frozen, and focus stays put while the mouse just passes by. |
 | <img src="assets/readme/ic-foco-passar.png" width="30" alt=""> | **Focus follows the mouse** | Optional: focus follows the mouse (with reduced sensitivity) instead of clicks. Off by default. |
-| <img src="assets/readme/ic-alt-tab.png" width="30" alt=""> | **Alt+Tab by recent use** | Hold Alt and press Tab to go through the windows of the monitor under the mouse, by recent use; release Alt to pick. A maximized window comes in front of the floating ones. A single press goes back to the previous window, and clicking a window starts a fresh sequence. With no other window on that monitor (the mouse resting on an empty screen), it switches on the active window's monitor. |
+| <img src="assets/readme/ic-alt-tab.png" width="30" alt=""> | **Alt+Tab by recent use** | Hold Alt and press Tab to go through your windows on every monitor (extended desktop), by recent use, including those behind a maximized window; release Alt to pick. A maximized window comes in front of the floating ones. A single press goes back to the previous window, and clicking a window starts a fresh sequence. |
 | <img src="assets/readme/ic-alt-tab-mac.png" width="30" alt=""> | **⌘+Tab, like on a Mac** | Super+Tab does what Alt+Tab does. Workspaces stay on Super+1…9. |
 | <img src="assets/readme/ic-janelas-livres.png" width="30" alt=""> | **Free floating windows** | On a workspace in floating mode, windows stay floating: they never fall back to scrolling or tiling. Drag a window to the left or right edge to fill half of the screen, to a corner for a quarter, or to the top to maximize; drag it away and it gets its size back. The tile button on the titlebar (and **Super+T**) opens **snap layouts** like on Windows 11: halves, thirds, quarters and more, with an animation, and the window stays floating. |
-| <img src="assets/readme/ic-lembrar-tamanho.png" width="30" alt=""> | **Windows reopen as you left them** | Like on Windows: close a floating window and the next time that app opens, its window comes back with the same size and in the same place (maximized, if you closed it maximized). The place only comes back when it fits the monitor the window opens on; otherwise the window opens centered there. Dialogs, file pickers and extra windows of an app that is already open open as usual. Sizes are kept in `~/.local/state/omarchy-tweaks/janelas.tsv`. |
+| <img src="assets/readme/ic-lembrar-tamanho.png" width="30" alt=""> | **Windows reopen as you left them** | Like on Windows: close a floating window and the next time that app opens, its window comes back with the same size and in the same place (maximized, if you closed it maximized). With several monitors, it opens on the monitor where you closed it, even if another one has the focus; if that monitor is gone, it opens on the current one, fitted to the screen. Dialogs, file pickers and extra windows of an app that is already open open as usual. Sizes are kept in `~/.local/state/omarchy-tweaks/janelas.tsv`. |
 | <img src="assets/readme/ic-wall-janelas.png" width="30" alt=""> | **Window wall in the plugin** | The *Open windows* tab shows every window on every monitor, minimized ones too, with live previews and × to close. |
 
 <p><img src="assets/readme/h-dock.png" height="38" alt="Dock"></p>
@@ -247,7 +247,7 @@ gcp-explorador atualizar                              # install the new version
 <a id="credits-and-license"></a>
 <p><img src="assets/readme/h-creditos.png" height="44" alt="Credits and license"></p>
 
-Developed by **[Bruno Albertini](https://github.com/cliqueprojeto/)**. Released under the
+Developed by **[Bruno Albertini | Gestão Cultural Pro](https://github.com/cliqueprojeto/)**. Released under the
 [MIT License](LICENSE). Free to use, share and change.
 
 Bug reports and ideas: [open an issue](https://github.com/cliqueprojeto/omarchy-tweaks/issues).

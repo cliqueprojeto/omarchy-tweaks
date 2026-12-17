@@ -8,6 +8,9 @@
 #include <QSaveFile>
 #include <QSortFilterProxyModel>
 #include <QStringList>
+#include <QFileSystemWatcher>
+#include <QMetaProperty>
+#include <QTimer>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -132,6 +135,21 @@ public:
     {
         collator.setNumericMode(true);
         collator.setCaseSensitivity(Qt::CaseInsensitive);
+        refresh.setSingleShot(true);
+        refresh.setInterval(250);
+        connect(&refresh, &QTimer::timeout, this, [this] {
+            if (!key.isEmpty())
+                emit stale();
+            watchFolder();
+        });
+        // A pasta mudou no disco (arquivo salvo, baixado, renomeado): espera
+        // o Folio atualizar a lista e reordena.
+        connect(&folderWatch, &QFileSystemWatcher::directoryChanged, this, [this] {
+            later.start();
+        });
+        later.setSingleShot(true);
+        later.setInterval(600);
+        connect(&later, &QTimer::timeout, this, [this] { touch(); });
     }
 
     Q_INVOKABLE int sourceRow(int row) const
@@ -158,14 +176,36 @@ public:
 
     void setSourceModel(QAbstractItemModel *model) override
     {
-        if (sourceModel())
-            disconnect(resetDates);
+        for (const auto &connection : std::as_const(watching))
+            disconnect(connection);
+        watching.clear();
         roles.clear();
         dates.clear();
-        if (model)
-            resetDates = connect(model, &QAbstractItemModel::modelAboutToBeReset, this, [this] { dates.clear(); });
+        if (model) {
+            watching << connect(model, &QAbstractItemModel::modelAboutToBeReset, this, [this] { dates.clear(); });
+            // Arquivo salvo, baixado, renomeado ou apagado com uma coluna de
+            // ordenação ativa: nem todo aviso do Folio faz o Qt reordenar
+            // (lote, reinício, papéis próprios). Pede uma nova ordenação, no
+            // máximo a cada 250 ms. Avisos que não mexem na ordem (seleção,
+            // expansão) ficam de fora, senão reordenar geraria outro aviso.
+            const auto changed = [this] { touch(); };
+            watching << connect(model, &QAbstractItemModel::dataChanged, this,
+                                [this](const QModelIndex &, const QModelIndex &, const QList<int> &changedRoles) {
+                if (changedRoles.isEmpty() || affectsOrder(changedRoles))
+                    touch();
+            });
+            watching << connect(model, &QAbstractItemModel::rowsInserted, this, changed);
+            watching << connect(model, &QAbstractItemModel::rowsRemoved, this, changed);
+            watching << connect(model, &QAbstractItemModel::rowsMoved, this, changed);
+            watching << connect(model, &QAbstractItemModel::modelReset, this, changed);
+        }
         QSortFilterProxyModel::setSourceModel(model);
+        watchFolder();
     }
+
+signals:
+    // A ordem atual ficou velha: a interface reordena guardando o cursor.
+    void stale();
 
 protected:
     bool lessThan(const QModelIndex &left, const QModelIndex &right) const override
@@ -232,7 +272,41 @@ private:
     bool descending = false;
     bool foldersFirst = false;
     QCollator collator;
-    QMetaObject::Connection resetDates;
+    QList<QMetaObject::Connection> watching;
+    QTimer refresh;
+    QTimer later;
+    QFileSystemWatcher folderWatch;
+
+    void touch()
+    {
+        dates.clear();
+        if (!refresh.isActive())
+            refresh.start();
+    }
+
+    bool affectsOrder(const QList<int> &changedRoles) const
+    {
+        static const QList<QByteArray> relevant = { "name", "modified", "size", "itemCount", "isDir",
+                                                    "extension", "mime", "path", "depth" };
+        const auto names = sourceModel()->roleNames();
+        for (int role : changedRoles)
+            if (role < Qt::UserRole || relevant.contains(names.value(role)))
+                return true;
+        return false;
+    }
+
+    // Vigia a pasta aberta (a propriedade "path" do modelo do Folio).
+    void watchFolder()
+    {
+        const auto path = sourceModel() ? sourceModel()->property("path").toString() : QString();
+        const auto watched = folderWatch.directories();
+        if (watched.size() == 1 && watched.first() == path)
+            return;
+        if (!watched.isEmpty())
+            folderWatch.removePaths(watched);
+        if (QDir::isAbsolutePath(path) && QFileInfo(path).isDir())
+            folderWatch.addPath(path);
+    }
     mutable QHash<QString, QDateTime> dates;
     mutable QHash<QByteArray, int> roles;
 

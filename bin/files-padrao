@@ -12,7 +12,10 @@ Ligado, faz três coisas, só na conta do usuário:
   2. o Folio passa a abrir pastas (tipo inode/directory) em mimeapps.list;
   3. os outros gerenciadores de arquivos instalados ficam ocultos e deixam de
      ser oferecidos para abrir pastas (Hidden=true numa cópia em
-     ~/.local/share/applications; os pacotes não são tocados).
+     ~/.local/share/applications; os pacotes não são tocados);
+  4. uma unidade de usuário inicia esse serviço do Folio no começo da sessão,
+     antes de outro gerenciador (como o dos ícones da área de trabalho)
+     ocupar o nome FileManager1, que fica com quem chega primeiro.
 Cada arquivo criado leva a marca abaixo, e desligar retira só o que tem a marca.
 """
 import configparser
@@ -30,6 +33,8 @@ APPS = os.path.join(DATA, "applications")
 DBUS = os.path.join(DATA, "dbus-1/services")
 SERVICO = os.path.join(DBUS, "org.freedesktop.FileManager1.service")
 MIMEAPPS = os.path.join(CONFIG, "mimeapps.list")
+UNIDADE_NOME = "omarchy-tweaks-files.service"
+UNIDADE = os.path.join(CONFIG, "systemd/user", UNIDADE_NOME)
 
 
 def listas_mime():
@@ -198,6 +203,59 @@ def recarregar_dbus():
                "/org/freedesktop/DBus", "org.freedesktop.DBus.ReloadConfig"])
 
 
+def dono_servico():
+    """(pid, linha de comando) de quem atende "Mostrar na pasta" agora."""
+    saida = rodar(["busctl", "--user", "status", "org.freedesktop.FileManager1"])
+    campos = dict(l.split("=", 1) for l in saida.splitlines() if "=" in l)
+    return campos.get("PID"), campos.get("CommandLine") or campos.get("Comm") or ""
+
+
+def eh_folio(linha):
+    return "folio" in os.path.basename((linha.split() or [""])[0])
+
+
+def unidade_texto(exe):
+    return (f"{MARCA}\n[Unit]\nDescription=Omarchy Tweaks: Files atende \"Mostrar na pasta\"\n"
+            "PartOf=graphical-session.target\nAfter=graphical-session.target\n\n"
+            f"[Service]\nType=simple\nExecStart={exe} --file-manager-service\nRestart=no\n\n"
+            "[Install]\nWantedBy=graphical-session.target\n")
+
+
+def ligar_unidade(exe):
+    """Grava e habilita a unidade; inicia já se ninguém atende o serviço.
+    Se outro programa já está com o nome, vale a partir do próximo login."""
+    mudou = False
+    texto = unidade_texto(exe)
+    try:
+        with open(UNIDADE, encoding="utf-8") as f:
+            igual = f.read() == texto
+    except OSError:
+        igual = False
+    if not igual:
+        gravar(UNIDADE, texto)
+        rodar(["systemctl", "--user", "daemon-reload"])
+        mudou = True
+    if rodar(["systemctl", "--user", "is-enabled", UNIDADE_NOME]).strip() != "enabled":
+        rodar(["systemctl", "--user", "enable", UNIDADE_NOME])
+        mudou = True
+    pid, linha = dono_servico()
+    if not pid:
+        rodar(["systemctl", "--user", "start", UNIDADE_NOME])
+    elif not eh_folio(linha):
+        print(f"\"Mostrar na pasta\" está com outro programa ({linha.split()[0] if linha else pid}); "
+              "o Files assume no próximo login.", file=sys.stderr)
+    return mudou
+
+
+def desligar_unidade():
+    if not nosso(UNIDADE):
+        return False
+    rodar(["systemctl", "--user", "disable", UNIDADE_NOME])
+    os.remove(UNIDADE)
+    rodar(["systemctl", "--user", "daemon-reload"])
+    return True
+
+
 def ler_anterior():
     try:
         with open(ANTERIOR, encoding="utf-8") as f:
@@ -253,6 +311,8 @@ def ligar():
             gravar(destino, texto)
             mudou = True
         ocultos.append(nome)
+    # 4) O serviço do Folio sobe com a sessão e chega antes dos outros.
+    mudou |= ligar_unidade(exe)
     if mudou:
         atualizar_banco()
         print("files-padrao" + (f" (ocultos: {', '.join(ocultos)})" if ocultos else ""))
@@ -276,6 +336,7 @@ def desligar():
         if os.path.exists(integ) and os.access(LANCADOR, os.X_OK):
             gravar(SERVICO, f"[D-BUS Service]\nName=org.freedesktop.FileManager1\nExec={LANCADOR} --file-manager-service\n")
         recarregar_dbus()
+    mudou |= desligar_unidade()
     anterior = ler_anterior()
     if anterior is not None:
         for lista, antes in anterior.items():
@@ -312,6 +373,8 @@ def diagnostico():
     dono = rodar(["busctl", "--user", "status", "org.freedesktop.FileManager1"])
     linha = next((l for l in dono.splitlines() if l.startswith("Comm=") or l.startswith("CommandLine=")), None)
     print(f"Em execução agora: {linha.split('=', 1)[1] if linha else '(ninguém)'}")
+    estado = rodar(["systemctl", "--user", "is-enabled", UNIDADE_NOME]).strip() or "ausente"
+    print(f"Unidade {UNIDADE_NOME} (inicia o Folio na sessão): {estado}")
     outros = outros_gerenciadores()
     if outros:
         print("Outros gerenciadores de arquivos instalados:")
