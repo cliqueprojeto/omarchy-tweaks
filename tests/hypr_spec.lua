@@ -516,6 +516,35 @@ do
   check("error is logged", W.read_log():find("alt-tab", 1, true) ~= nil, W.read_log())
 end
 
+-- 25) Duas maximizadas na mesma área: a desalojada fica do tamanho da tela e
+-- volta a ser maximizada ao receber o foco.
+do
+  local function emit(W, ev, ...) for _, fn in ipairs(W.events[ev] or {}) do fn(...) end end
+  local W = new_world({ ["janelas-livres"] = true, ["foco-clique"] = true })
+  local a = W.add("a", 1, { 300, 200 }, { 700, 500 }, { class = "pwa" })
+  local b = W.add("b", 1, { 500, 300 }, { 600, 400 }, { class = "app" })
+  a.fullscreen, a.at, a.size = 1, { x = 10, y = 40 }, { x = 1900, y = 1030 }
+  emit(W, "window.fullscreen", a); W.run_timers(50)
+  -- O Hyprland maximiza b e devolve a ao tamanho de antes.
+  b.fullscreen, b.at, b.size = 1, { x = 10, y = 40 }, { x = 1900, y = 1030 }
+  a.fullscreen, a.at, a.size = 0, { x = 300, y = 200 }, { x = 700, y = 500 }
+  W.dispatched = {}
+  emit(W, "window.fullscreen", a); emit(W, "window.fullscreen", b); W.run_timers(50)
+  check("displaced maximized window keeps filling the screen", a.size.x == 1900 and a.at.y == 40, a.size.x .. "@" .. a.at.y)
+  W.dispatched = {}
+  W.set_active(a)
+  check("focused again: maximized for real", a.fullscreen == 1)
+  check("restore size kept for the restore button",
+    W.count("window.resize", function(x) return x.x == 700 and x.y == 500 end) == 1)
+  -- O usuário restaura a de verdade: nada de reserva.
+  W.set_active(b); W.run_timers(50)
+  a.fullscreen, a.at, a.size = 0, { x = 300, y = 200 }, { x = 700, y = 500 }
+  b.fullscreen = 0
+  W.dispatched = {}
+  emit(W, "window.fullscreen", a); W.run_timers(50)
+  check("restored by the user: stays restored", W.count("window.resize") == 0)
+end
+
 -- 24) Janelas reabrem com o último tamanho e lugar.
 do
   local function emit(W, ev, ...) for _, fn in ipairs(W.events[ev] or {}) do fn(...) end end

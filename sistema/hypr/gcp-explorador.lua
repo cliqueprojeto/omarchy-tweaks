@@ -15,6 +15,7 @@
 --   dialogos-proporcionais  avisos (Salvar alterações?) com o próprio tamanho
 --   lembrar-tamanho         cada app flutuante reabre com o último tamanho e
 --                           lugar (e maximizado, se fechou assim)
+--   (recurso 25)            várias janelas maximizadas na mesma área
 --
 -- Carregado no fim de bindings.lua, depois das regras do próprio usuário.
 local M = {}
@@ -855,6 +856,96 @@ if M.on("dialogos-proporcionais") and not package.loaded["hypr.encaixe"] then
   end)
 end
 
+-- 25) Várias janelas maximizadas na mesma área, como no Windows. O Hyprland
+-- só aceita uma maximizada por área: ao maximizar outra (ou ao abrir uma
+-- janela no modo flutuante do Omarchy), a anterior voltava ao tamanho de
+-- antes, menor e no centro, e assim ficava ao voltar a ela (sobretudo PWAs e
+-- programas, que obedecem ao aviso de "desmaximizada"). Aqui a desalojada
+-- continua ocupando a tela, como maximizada de reserva, e volta a ser
+-- maximizada de verdade ao receber o foco; restaurar a leva ao tamanho de antes.
+local reserve = {}   -- endereço -> { box = tamanho de antes } (maximizada de reserva)
+M.reserve = reserve
+if M.on("janelas-livres") or M.on("foco-clique") or M.on("lembrar-tamanho") then
+  local max_geo = {}  -- endereço -> geometria quando maximizada
+  local opening = {} -- áreas em que uma janela está abrindo agora
+
+  local function ws_key(window)
+    local workspace = window and window.workspace
+    return workspace and tostring(workspace.addressable_name or workspace.id)
+  end
+
+  local function geometry(window)
+    local x, y = vec(window.at)
+    local w, h = vec(window.size)
+    if x and w and w > 0 and h > 0 then return { x = math.floor(x), y = math.floor(y), w = math.floor(w), h = math.floor(h) } end
+  end
+
+  local function place_box(selector, box)
+    hl.dispatch(hl.dsp.window.resize({ x = box.w, y = box.h, relative = false, window = selector }))
+    hl.dispatch(hl.dsp.window.move({ x = box.x, y = box.y, relative = false, window = selector }))
+  end
+
+  local function other_maximized(window, key)
+    for _, other in ipairs(safe(hl.get_workspace_windows, key) or {}) do
+      if other.address ~= window.address and (other.fullscreen or 0) == 1 and alive(other) then return true end
+    end
+    return false
+  end
+
+  hl.on("window.open_early", function(window)
+    local key = ws_key(window) or ws_key(safe(hl.get_active_window))
+    if not key then
+      local workspace = safe(hl.get_active_workspace)
+      key = workspace and tostring(workspace.addressable_name or workspace.id)
+    end
+    if not key then return end
+    opening[key] = (opening[key] or 0) + 1
+    hl.timer(function() opening[key] = math.max(0, (opening[key] or 1) - 1) end, { type = "oneshot", timeout = 400 })
+  end)
+
+  hl.on("window.fullscreen", function(window)
+    if not (window and window.address) then return end
+    local address = window.address
+    local selector = "address:" .. address
+    hl.timer(function()
+      local now = safe(hl.get_window, selector)
+      if not (now and alive(now)) or now.workspace.special ~= false then return end
+      local mode = now.fullscreen or 0
+      if mode == 1 then
+        reserve[address] = nil
+        local geo = geometry(now)
+        if geo then max_geo[address] = geo end
+      elseif mode == 0 and max_geo[address] and not reserve[address] then
+        local key = ws_key(now)
+        if key and now.floating and (other_maximized(now, key) or (opening[key] or 0) > 0) then
+          -- Desalojada: guarda o tamanho de antes e continua ocupando a tela.
+          reserve[address] = { box = geometry(now) }
+          safe(place_box, selector, max_geo[address])
+        else
+          max_geo[address] = nil -- restaurada pelo usuário
+        end
+      end
+    end, { type = "oneshot", timeout = 30 })
+  end)
+
+  -- De volta ao foco: maximizada de verdade (o Hyprland guarda o tamanho de
+  -- antes, para o botão de restaurar). A outra vira reserva pelo mesmo caminho.
+  hl.on("window.active", function(window)
+    local entry = window and window.address and reserve[window.address]
+    if not entry or (window.fullscreen or 0) ~= 0 or not alive(window) then return end
+    reserve[window.address] = nil
+    local selector = "address:" .. window.address
+    safe(function()
+      if entry.box then place_box(selector, entry.box) end
+      hl.dispatch(hl.dsp.window.fullscreen({ mode = "maximized", action = "set", window = selector }))
+    end)
+  end)
+
+  hl.on("window.destroy", function(window)
+    if window and window.address then reserve[window.address], max_geo[window.address] = nil, nil end
+  end)
+end
+
 -- 24) Janelas reabrem como ficaram, como no Windows: ao fechar uma janela
 -- flutuante, o monitor, o lugar e o tamanho ficam guardados por aplicativo em
 -- ~/.local/state/omarchy-tweaks/janelas.tsv; a próxima janela desse app abre
@@ -946,7 +1037,14 @@ if M.on("lembrar-tamanho") then
     local mode = window.fullscreen or 0
     local monitor = window.monitor
     if monitor and valid_name(monitor.name) then entry.output = monitor.name end
-    if mode == 0 then
+    local spare = reserve[window.address]
+    if mode == 0 and spare then
+      if spare.box and monitor then
+        entry.box = { x = spare.box.x - (monitor.x or 0), y = spare.box.y - (monitor.y or 0), w = spare.box.w, h = spare.box.h }
+        entry.box_output = entry.output
+      end
+      entry.max = true
+    elseif mode == 0 then
       local x, y = vec(window.at)
       local w, h = vec(window.size)
       if x and w and w >= 120 and h >= 80 and monitor then

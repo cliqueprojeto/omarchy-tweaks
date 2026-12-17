@@ -107,7 +107,7 @@
   "feature.janelas-livres.title": "Janelas flutuantes livres",
   "feature.janelas-livres.desc": "Numa área de trabalho flutuante, as janelas nunca viram mosaico. Arraste para a borda esquerda ou direita para ocupar metade, para um canto para um quarto, ou para o topo para maximizar. O botão de mosaico da barra de título abre layouts de encaixe como no Windows (Super+T também).",
   "feature.lembrar-tamanho.title": "Janelas reabrem como você deixou",
-  "feature.lembrar-tamanho.desc": "A janela flutuante de cada app abre de novo no monitor onde você a fechou, com o mesmo tamanho e lugar, e maximizada se estava assim. Avisos, seletores de arquivo e janelas extras de um app já aberto abrem como sempre.",
+  "feature.lembrar-tamanho.desc": "A janela flutuante de cada app abre de novo no monitor onde você a fechou, com o mesmo tamanho e lugar, e maximizada se estava assim. Várias janelas podem ficar maximizadas na mesma área: ao voltar a uma, ela é maximizada de novo. Avisos, seletores de arquivo e janelas extras de um app já aberto abrem como sempre.",
   "feature.atualizacoes.title": "Avisar de atualizações",
   "feature.atualizacoes.desc": "Procura uma versão nova no GitHub uma vez por dia e mostra uma notificação. A atualização é instalada por este painel, sem reinstalar.",
   "update.title": "A versão %1 está disponível",
